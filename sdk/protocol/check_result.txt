@@ -1,0 +1,5 @@
+PASS 9 sliders x 101 integer marks, neutral points and step rounding
+PASS UVC, EP0, bulk serialization and CRC vectors
+PASS 5 simulated ELF responses, legacy, profile, RGB, voltage, current and history
+PASS malformed responses, all 96 corrupted bytes, 10 semantic faults and invalid temperatures
+PASS 11 UVC entities/selectors, lengths, ranges, resolutions and defaults against firmware

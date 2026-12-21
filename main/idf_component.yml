@@ -1,0 +1,29 @@
+dependencies:
+  idf: "=5.5.3"
+  espressif/esp_video: "=2.5.0"
+  espressif/esp_cam_sensor: "=2.6.0"
+  espressif/esp_ipa: "=2.4.0"
+  espressif/esp_sccb_intf: "=1.0.0"
+  espressif/esp_h264: "=1.4.1"
+  espressif/usb_host_uvc: "=2.5.2"
+  espressif/cmake_utilities: "=0.5.3"
+  espressif/tinyusb: "=0.21.0~6"
+  espressif/usb_device_uvc:
+    version: "=1.2.0~1"
+    override_path: "../components/espressif__usb_device_uvc"
+
+  espressif/esp_hosted:
+    version: "=2.13.1"
+    override_path: "../components/espressif__esp_hosted"
+  espressif/esp_wifi_remote:
+    version: "=1.6.5"
+    override_path: "../components/espressif__esp_wifi_remote"
+  espressif/wifi_remote_over_eppp:
+    version: "=0.3.3"
+    override_path: "../components/espressif__wifi_remote_over_eppp"
+  espressif/eppp_link:
+    version: "=1.1.6"
+    override_path: "../components/espressif__eppp_link"
+  espressif/esp_serial_slave_link:
+    version: "=1.1.2"
+    override_path: "../components/espressif__esp_serial_slave_link"

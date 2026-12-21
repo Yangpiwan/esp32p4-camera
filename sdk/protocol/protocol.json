@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "scope": "sc2336-j15 v1.7.1..v1.7.3 base protocol",
+  "extension": "v1.7.4 see J15-Control.md",
+  "byte_order": "little",
+  "usb": {
+    "vid": "303A", "pid": "8000", "serial_lab": "SC2336-ED6325",
+    "control_interface": 0, "video_interface": 1, "video_in": 129,
+    "vendor_interface": 2, "interface_guid": "102E27E4-B896-45E9-A2FD-62521C04B809",
+    "video": {"format": "MJPEG", "width": 1920, "height": 1080, "frame_interval_100ns": 333333}
+  },
+  "uvc": {
+    "set_type": 33, "get_type": 161,
+    "requests": {"SET_CUR": 1, "GET_CUR": 129, "GET_MIN": 130, "GET_MAX": 131, "GET_RES": 132, "GET_LEN": 133, "GET_INFO": 134, "GET_DEF": 135},
+    "errors": {"0":"OK","1":"BUSY","2":"AUTO","4":"RANGE","5":"ENTITY","6":"SELECTOR","7":"BAD_REQUEST"},
+    "controls": [
+      {"name":"brightness","fw":"IQ_LIGHT","label":"亮度","entity":3,"selector":2,"type":"i16","min":-128,"max":127,"res":1,"default":0,"unit":"offset","ds":["ProcAmp",0]},
+      {"name":"contrast","fw":"IQ_CONTRAST","label":"对比度","entity":3,"selector":3,"type":"u16","min":0,"max":255,"res":1,"default":128,"unit":"level","ds":["ProcAmp",1]},
+      {"name":"saturation","fw":"IQ_SAT","label":"饱和度","entity":3,"selector":7,"type":"u16","min":0,"max":255,"res":1,"default":128,"unit":"level","ds":["ProcAmp",3]},
+      {"name":"sharpness","fw":"IQ_SHARP","label":"锐度","entity":3,"selector":8,"type":"u16","min":0,"max":255,"res":1,"default":52,"unit":"level","ds":["ProcAmp",4]},
+      {"name":"hue","fw":"IQ_HUE","label":"色调","entity":3,"selector":6,"type":"i16","min":-18000,"max":18000,"res":100,"default":0,"unit":"0.01 degree","ds":["ProcAmp",2]},
+      {"name":"gamma","fw":"IQ_GAMMA","label":"伽马","entity":3,"selector":9,"type":"u16","min":1,"max":500,"res":1,"default":100,"unit":"level","ds":["ProcAmp",5]},
+      {"name":"wb_k","fw":"IQ_WB","label":"白平衡","entity":3,"selector":10,"type":"u16","min":2600,"max":10000,"res":100,"default":5700,"non_oral_default":5000,"unit":"K","write_if":{"awb":0},"ds":["ProcAmp",7]},
+      {"name":"exposure","fw":"IQ_EXPOSURE","label":"曝光","entity":1,"selector":4,"type":"u32","min":3,"max":331,"res":1,"default":156,"unit":"100 us","write_if":{"ae":1},"ds":["CameraControl",4],"ds_unit":"log2 seconds"},
+      {"name":"gain","fw":"IQ_GAIN","label":"增益","entity":3,"selector":4,"type":"u16","min":0,"max":192,"res":1,"default":0,"unit":"menu index","write_if":{"ae":1},"ds":["ProcAmp",9]},
+      {"name":"awb","fw":"IQ_AWB","label":"自动白平衡","entity":3,"selector":11,"type":"u8","min":0,"max":1,"res":1,"default":0,"non_oral_default":1,"unit":"mode","allowed":[0,1],"ds_flag_on":"wb_k"},
+      {"name":"ae","fw":"IQ_AE","label":"自动曝光","entity":1,"selector":2,"type":"u8","min":1,"max":8,"res":9,"default":8,"unit":"mode","allowed":[1,8],"ds_flag_on":"exposure"}
+    ]
+  },
+  "j15": {
+    "ep0_id": "32565750", "magic":"31554353", "power_magic":"31525750",
+    "ep0_setup": {
+      "status":[192,81,0,0,96], "get_rgb":[192,89,0,0,96],
+      "set_rgb":[64,90,0,0,3], "power_live":[192,97,0,0,96]
+    },
+    "ops":{"status":1,"get_rgb":9,"set_rgb":10,"power":17},
+    "bulk":{"out":2,"in":130,"record_bytes":4096,"max_payload":4000,"crc_offset":20,"payload_offset":24},
+    "ack_bytes":96, "ack_offsets":{"magic":0,"op":4,"id":8,"rc":12,"detail":16,"state":20,"payload":24,"health":88,"crc":92},
+    "crc":{"name":"CRC-32/ISO-HDLC","check":"CBF43926","check_input":"123456789"},
+    "state":{"0":"IDLE","1":"RECEIVING","2":"VERIFIED","3":"RESTART","4":"TRIAL"},
+    "errors":{"0":"OK","1":"FORMAT","2":"STATE","3":"IMAGE","4":"SEQUENCE","5":"WRITE","6":"INTEGRITY","7":"BOOT","8":"PROOF"},
+    "health_masks":{"frame":1,"sharp_read":2,"profile":4,"dirty":8,"save_error":16,"loaded":32,"stored":64,"slot":768,"power":1024,"bit11_reserved":2048},
+    "temperature":{"tag":10,"shift":12,"bits":12,"min_deci_C":0,"max_deci_C":1000,"state":{"1":"VALID","2":"ERROR","3":"STALE","4":"STARTING","5":"OUTSIDE"}},
+    "power":{"field_order_u32":["magic","state","flags","newest","count","seq","session","start_ms","end_ms","mV","mA","min_mV","max_mV","min_mA","max_mA","age_ms_or_samples"],"state":{"0":"STARTING","1":"UNPLUGGED","2":"OK","3":"ADC_ERROR","4":"RANGE","5":"STALE","6":"MISSING","7":"VOLTAGE","8":"VOLTAGE_FAULT"},"adc_ready":1,"save_error":2,"bad_record":4,"max_records":32,"no_current":65535,"max_age_ms":1500,"sample_period_ms":250}
+  },
+  "classic":{"oral_scenes":["dental","detail"],"other_scenes":["base","face"],"rgb_neutral":[50,50,50],"gamma_preset":120,"color_off_saturation":0}
+}

@@ -1,0 +1,7 @@
+# Preserve the partition layout read from the new Function EV board, 2026-12-14.
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0xa000,0x5000,
+phy_init,data,phy,0xf000,0x1000,
+factory,app,factory,0x10000,0x600000,
+storage,data,spiffs,0x610000,0x400000,
+test,app,test,0xa10000,0x200000,

@@ -1,0 +1,11 @@
+# Preserve the partition layout read from the new Function EV board, 2026-12-14.
+# Name, Type, SubType, Offset, Size, Flags
+nvs,data,nvs,0xa000,0x5000,
+phy_init,data,phy,0xf000,0x1000,
+factory,app,factory,0x10000,0x600000,
+storage,data,spiffs,0x610000,0x400000,
+test,app,test,0xa10000,0x200000,
+# 新增到原有分区之后。实际迁移前必须完整备份并确认尾部区域可用。
+otadata,data,ota,0xc10000,0x2000,
+ota_0,app,ota_0,0xc20000,0x1e0000,
+ota_1,app,ota_1,0xe00000,0x1e0000,

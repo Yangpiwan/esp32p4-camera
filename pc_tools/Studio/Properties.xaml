@@ -1,0 +1,114 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="属性" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+ Width="566" Height="589" MinWidth="493" MinHeight="415" FontFamily="Microsoft YaHei UI" FontSize="12"
+ UseLayoutRounding="True" Background="#F0F0F0" TextOptions.TextFormattingMode="Display">
+ <Window.Resources>
+  <Style TargetType="Button"><Setter Property="MinHeight" Value="25"/><Setter Property="Padding" Value="12,3"/></Style>
+  <Style TargetType="TabItem"><Setter Property="Padding" Value="13,6"/></Style>
+  <Style TargetType="TextBlock"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  <Style TargetType="Button" x:Key="main" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Foreground" Value="#004D8A"/></Style>
+ </Window.Resources>
+ <DockPanel Margin="9">
+  <Grid DockPanel.Dock="Bottom" Margin="1,9,1,0">
+   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <TextBlock Name="dialogHint" Text="调节后即时生效" Margin="2,0,6,0" TextTrimming="CharacterEllipsis" Foreground="#385664"/>
+   <StackPanel HorizontalAlignment="Right" Grid.Column="1" Orientation="Horizontal">
+    <Button Name="sheetHistory" Width="103" Visibility="Collapsed" Content="相机记录" ToolTip="读取相机中已保存的电源摘要"/>
+    <Button Name="reset" Width="96" Content="恢复图像默认" ToolTip="恢复当前场景的九项图像参数和 RGB，并提交至相机"/>
+    <Button Name="done" Width="78" Content="关闭" Margin="8,0,0,0" IsDefault="False"/>
+   </StackPanel>
+  </Grid>
+  <TabControl Name="tabs" Background="White" Padding="0">
+   <TabItem Header="视频 Proc Amp">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="16,11,16,10">
+      <DockPanel Margin="0,0,0,5"><TextBlock DockPanel.Dock="Right" Text="自动" Width="42" TextAlignment="Center"/>
+       <TextBlock Text="图像参数" FontSize="14" FontWeight="SemiBold"/>
+      </DockPanel>
+      <StackPanel Name="rows"/>
+      <Separator Margin="0,9,0,10"/>
+      <WrapPanel Name="shortcuts" Margin="5,0,0,0">
+       <CheckBox Name="useColor" Content="启用颜色" ToolTip="关掉会将相机饱和度设为 0。重开时优先恢复本次记录的彩色值。" Margin="0,4,22,4"/>
+       <CheckBox Name="shadow" Content="逆光提亮（伽马）" ToolTip="将相机伽马设为 120。属于曲线预设，不改变自动测光区域。" Margin="0,4,12,4"/>
+      </WrapPanel>
+      <DockPanel Margin="4,8,0,0">
+       <Button Name="changeHz" DockPanel.Dock="Right" Content="选择频率…" ToolTip="打开配套固件页，不会立即写入"/>
+       <TextBlock Name="frequency" Text="电力线频率    待确认" TextWrapping="Wrap"/>
+      </DockPanel>
+      <Border Margin="0,11,0,0" Background="#F2F6FA" Padding="9,7">
+       <TextBlock Name="autoLive" TextWrapping="Wrap" LineHeight="19" Foreground="#36566D" Text="50 为场景基准。自动接管时，实际值在这里显示。"/>
+      </Border>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="照相机控制">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="16,10,16,9">
+      <DockPanel><TextBlock Text="白平衡微调" FontSize="14" FontWeight="SemiBold"/>
+       <TextBlock Name="wbState" TextAlignment="Right" Foreground="#315677"/></DockPanel>
+      <StackPanel Name="channels" Margin="0,6,0,3"/>
+      <WrapPanel Name="rgbTools"><Button Name="lockLight" Content="锁定 5700 K"/><Button Name="neutral" Content="RGB 归中" Margin="7,0"/><Button Name="sample" Content="检查灰卡" ToolTip="让中性灰卡覆盖原图中央的取样框，避开反光。读取三色均值，不会改写相机设置。"/></WrapPanel>
+      <TextBlock Text="灰卡用于检查偏色。鼠标悬停在“检查灰卡”上可查看取样框。" Foreground="#425F70" Margin="0,7,0,0"/>
+      <TextBlock Name="sampleText" TextWrapping="Wrap" LineHeight="17" MinHeight="35" Margin="0,6,0,4" Foreground="#425F70"/>
+      <Separator/>
+      <DockPanel Margin="0,7,0,2"><Button DockPanel.Dock="Right" Name="fit" Content="画面复位" ToolTip="缩放、水平、垂直和旋转归中。保留相机和 RGB 设置。"/>
+       <TextBlock Text="数字取景　·　仅预览" FontSize="14" FontWeight="SemiBold"/>
+       <TextBlock Name="viewInfo" Margin="15,0,5,0" Foreground="#315677"/>
+      </DockPanel>
+      <StackPanel Name="viewBars"/>
+      <TextBlock Text="任意倍率均可拖动和旋转。滚轮缩放，双击预览复位。&#10;仅改变预览，拍照和录像保留完整画面。" TextWrapping="Wrap" Foreground="#425F70" Margin="0,7,0,0"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+   <TabItem Header="电压和温度">
+    <ScrollViewer Name="usbSheet" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <StackPanel Margin="15,13,15,10">
+      <DockPanel>
+       <TextBlock Name="usbTemp" DockPanel.Dock="Right" Foreground="#006761" FontWeight="SemiBold" Margin="12,0,0,0" Text="P4 片内  —" ToolTip="独立片内测温，无需 USB 检测板。约每秒更新，20～100 °C，供观察温升趋势。"/>
+       <TextBlock Text="实际接线位置" Margin="0,0,12,0"/>
+       <ComboBox Name="usbPoint" Padding="8,4" SelectedIndex="0" ToolTip="仅标记实际接线位置，软件不能切换物理测点">
+        <ComboBoxItem Content="电脑端 · USB 插口"/>
+        <ComboBoxItem Content="相机端 · J15 插口"/>
+        <ComboBoxItem Content="板上 · J1 的 5 V 母线"/>
+       </ComboBox>
+      </DockPanel>
+      <DockPanel Background="#EDF5F8" Margin="0,10,0,9" MinHeight="58">
+       <TextBlock Text="实时电压" Margin="12,0,9,0" Foreground="#38596D"/>
+       <TextBlock Name="usbVoltage" FontSize="23" FontWeight="SemiBold" Foreground="#075D82" Text="— V"/>
+       <TextBlock Name="usbLive" Text="等待采样" Margin="12,4" TextWrapping="Wrap" TextAlignment="Right" Foreground="#38596D"/>
+      </DockPanel>
+      <DockPanel Margin="0,0,0,5">
+       <TextBlock Name="usbSeconds" DockPanel.Dock="Right" Foreground="#536D81" Text="0 / 60 s"/>
+       <TextBlock Name="usbResult" Text="等待开始" FontWeight="SemiBold"/>
+      </DockPanel>
+      <ProgressBar Name="usbProgress" Minimum="0" Maximum="60000" Height="4" Background="#DCEAF3" BorderThickness="0" Foreground="#0F7492"/>
+      <UniformGrid Columns="3" Margin="0,11,0,8">
+       <StackPanel><TextBlock Text="最低电压" Foreground="#496476"/><TextBlock Name="usbMin" FontSize="16" FontWeight="SemiBold" Text="—"/></StackPanel>
+       <StackPanel><TextBlock Text="最高电压" Foreground="#496476"/><TextBlock Name="usbMax" FontSize="16" FontWeight="SemiBold" Text="—"/></StackPanel>
+       <StackPanel><TextBlock Text="最大波动" Foreground="#496476"/><TextBlock Name="usbSpan" FontSize="16" FontWeight="SemiBold" Text="—"/></StackPanel>
+      </UniformGrid>
+      <Grid Height="115" Background="#F3F6F8" ClipToBounds="True">
+       <Grid.ColumnDefinitions><ColumnDefinition Width="38"/><ColumnDefinition/></Grid.ColumnDefinitions>
+       <TextBlock Name="usbTop" Text="5.30" FontSize="11" Foreground="#516475" VerticalAlignment="Top" Margin="4,0"/>
+       <TextBlock Name="usbBottom" Text="4.70" FontSize="11" Foreground="#516475" VerticalAlignment="Bottom" Margin="4,0"/>
+       <Viewbox Grid.Column="1" Stretch="Fill" Margin="0,5,4,5">
+        <Canvas Width="260" Height="80" ClipToBounds="True">
+         <Rectangle Name="usbBand" Width="260" Height="67" Canvas.Top="6.5" Fill="#DFEFEE"/>
+         <Path Name="usbTrace" Stroke="#00798C" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeEndLineCap="Round"/>
+        </Canvas>
+       </Viewbox>
+      </Grid>
+      <TextBlock Name="usbStats" Foreground="#476475" Margin="0,5,0,10" Text="0 个样本"/>
+      <DockPanel>
+       <Button Name="usbExport" DockPanel.Dock="Right" Content="导出 CSV" Margin="8,0,0,0" IsEnabled="False"/>
+       <Button Name="usbResume" DockPanel.Dock="Right" Content="返回实时" Margin="8,0,0,0" IsEnabled="False"/>
+       <Button Name="usbStart" Content="开始 60 秒测试" Style="{StaticResource main}" IsEnabled="False"/>
+      </DockPanel>
+      <TextBlock Text="工程初筛　4.75～5.25 V，极差 ≤ 100 mV" FontWeight="SemiBold" Margin="0,12,0,3"/>
+      <TextBlock Text="约 4 次/秒，仅反映电压慢变化。电压需检测板，P4 测温无需外接。" Foreground="#425F70" TextWrapping="Wrap"/>
+     </StackPanel>
+    </ScrollViewer>
+   </TabItem>
+  </TabControl>
+ </DockPanel>
+</Window>

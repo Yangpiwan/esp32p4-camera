@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>SC2336 · 离线调图台</title>
+<style>
+[hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;background:#f1f4f7;color:#1b3041;font:14px/1.55 "Microsoft Yahei UI","Microsoft Yahei",sans-serif}
+main{max-width:1490px;margin:auto;padding:23px 3vw}header,.heading,.line,.foot,.bar,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:24px;font-weight:650;letter-spacing:.3px}h2{font-size:16px}small,.desc{font-size:13px;color:#526778}
+header{margin:0 0 19px}header b{letter-spacing:1.4px;font-size:11px;color:#056e6b}.status{font-size:13px;color:#075f5f;border:1px solid #a9d7d7;border-radius:6px;padding:6px 12px;background:#e3f5f2}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 355px;align-items:start;gap:20px}
+.panel{border:1px solid #dce3e8;border-radius:13px;background:white;box-shadow:0 3px 7px #152f4010;overflow:hidden}
+.heading,nav,.bar,.foot{padding:12px 19px}.heading{border-bottom:1px solid #e8edf1}
+#screen{background:#101b25;position:relative;aspect-ratio:16/9;line-height:0}
+canvas{position:absolute;width:100%;height:100%;top:0;left:0}
+#screen span{position:absolute;top:10px;padding:4px 10px;color:white;font-size:12px;border-radius:5px;background:#071521df;line-height:1.5}
+#screen .left{left:12px}#screen .right{right:12px;background:#00736c}
+#divider{position:absolute;height:100%;width:2px;background:#ffffffde;box-shadow:0 0 6px #121e25;pointer-events:none}
+#divider:before{content:"‹ ›";position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);font:bold 17px/30px sans-serif;background:white;color:#184242;border-radius:18px;width:30px;text-align:center}
+#split{position:absolute;width:100%;height:100%;top:0;left:0;cursor:ew-resize;opacity:0;margin:0}
+#screen:focus-within{outline:3px solid #59bbaf;outline-offset:-3px}
+button,select{font:inherit;cursor:pointer;border:1px solid #cbd7de;border-radius:6px;padding:5px 12px;background:white;color:#153a44}
+button:hover{background:#eff8f8}button.active,#reset{background:#006f69;border-color:#006f69;color:white}button:focus-visible,input:focus-visible{outline:2px solid #0285ae}
+.controls{padding:0 20px} .panel:first-child{position:sticky;top:12px}.row{padding:7px 0;border-bottom:1px solid #e6ebef}.row:last-child{border:0}
+.line label:first-child{font-size:15px;font-weight:bold}.line label.auto{font-size:13px;margin-left:auto}
+output{font-size:16px;min-width:65px;text-align:right;font-weight:600;font-variant-numeric:tabular-nums;color:#006961}
+input[type=range]{width:100%;display:block;margin:5px 0;height:15px;cursor:pointer}input{accent-color:#007971}
+input:disabled{cursor:default}.scale{font-size:12px;display:flex;justify-content:space-between;color:#637382;gap:5px}
+.scale span:nth-child(2){color:#365061;font-family:Consolas,"Microsoft Yahei",sans-serif}
+.bar{border-top:1px solid #e9eef1;padding-top:10px;padding-bottom:10px}.bar small{max-width:460px}
+nav{justify-content:flex-start;gap:7px}nav button{font-size:13px;padding:5px 10px}
+.tips{padding:12px 20px 18px;background:#fafcfd;font-size:13px;color:#365061;min-height:78px;border-top:1px solid #e6ebef}
+#hint{line-height:1.85;color:#324e60;padding:4px 19px 18px}.label{padding:10px 19px 0;font-size:12px;font-weight:bold;color:#087b71}
+.foot{font-size:13px;color:#536676;padding:14px 1px;align-items:start}.foot div{flex:1;min-width:250px}
+@media(max-width:1050px){.grid{grid-template-columns:minmax(0,1fr) 305px;gap:12px}main{padding:16px}}
+@media(max-width:830px){.panel:first-child{position:static}.grid{grid-template-columns:1fr}.controls{display:grid;grid-template-columns:1fr 1fr;column-gap:18px}}
+@media(max-width:570px){.controls{display:block}h1{font-size:20px}main{padding:10px}}
+</style></head><body>
+<main>
+<header><div><b>ESP32-P4　/　SC2336　 · 　AMCap IQ3</b><h1>图像调节台</h1></div><div class="status">离线模拟　·　合成测试图　·　未连接相机</div></header>
+<div class="grid"><div class="panel">
+<div class="heading"><h2>画面对比</h2><div><button id="pause">暂停转盘</button> <button id="view">查看完整调节图</button></div></div>
+<div id="screen"><canvas id="base" width="960" height="540"></canvas><canvas id="after" width="960" height="540"></canvas>
+<span class="left">原配置</span><span class="right">调节后</span><div id="divider"></div><input type="range" min="0" max="100" value="38" id="split" aria-label="拖动分隔线对比原配置和调节图"></div>
+<div class="bar"><small id="compare">左右拖动白线对比同一位置</small><small id="changed"></small></div>
+<div class="label">单项示例　每次先恢复基准，再改变一项</div>
+<nav id="cases"></nav><p id="hint"></p>
+</div>
+<div class="panel"><div class="heading"><h2>滑块与板端数值</h2><button id="reset">恢复默认</button></div><div class="controls" id="controls"></div>
+<div class="tips">白平衡和曝光需先取消「自动」。增益跟随曝光的自动开关。此处自动档固定在演示参考值，未模拟自动算法收敛。AMCap 的曝光刻度由 Windows 驱动换算。</div></div></div>
+<div class="foot"><div><strong>数据来源</strong>　固件的 UVC 参数表与 2,482 个仿真读回点。示例选用 ECO5 首个增益和饱和度节点。</div><div><strong>验证边界</strong>　画面由浏览器近似绘制。分屏和转盘只用于观察变化，不能代表实拍、成像质量或实际帧率。所有操作仅在本页生效。</div></div>
+</main><script>
+"use strict";
+const data=__RESULT__, el=id=>document.getElementById(id), ids=[0,1,2,3,8,9,4,6,10], names=['亮度','对比度','饱和度','锐度','白平衡',null,'曝光',null,'色调','Gamma','增益'];
+const table=data.samples.reduce((m,[id,v,a,b])=>{(m[id]??={})[v]=[a,b];return m},{});
+const auto={4:true,6:true}, values={}, inputs={}, labels={}, readouts={}, defaults=data.spec.map(s=>s[6]);
+const examples=[[3,112,'增强锐度','看 GND 小字、斜边和线对。高频系数增大能增强边缘，也会放大噪点和白边。建议先比 52 和 60，再用 96 做明显对照。'],
+[1,190,'拉开明暗','看灰阶两端的细节。对比度过高时，相邻的亮格和暗格会合并。128 跟随算法对比度，首个增益点对应 132。'],
+[2,0,'去掉颜色','观察彩条能否变灰，灰阶应基本保持中性。拉回 128 恢复当前色温的饱和度曲线。'],
+[0,36,'提亮暗部','看深灰色阶和白色字符。亮度对像素作偏移，不延长传感器曝光时间。'],
+[8,6000,'旋转色调','观察彩条的颜色和灰块。Windows 的 6000 表示 60°，负角度换算到 0～359°。两端 ±180° 是同一位置。'],
+[9,150,'调亮中灰','观察中灰格。Gamma 100 恢复原始 16 点曲线。数值越高，中间调越亮。P4 分别更新红、绿、蓝三条曲线。'],
+[10,64,'放大增益','增益跟随曝光开关。取消自动曝光后调增益，0、32、64 分别对应 1×、2×、4×。这会放大信号和噪声，不能增加入射光。'],
+[4,7900,'手动白平衡','看灰阶偏色。这里按 ECO5 灰点表估算红、蓝增益。手动色温越高，参考光源下的补偿越偏暖。'],
+[6,39,'缩短曝光','先取消自动，再比较 39、78、156 档。3.9、7.8、15.6 毫秒约对应 Windows 的 −8、−7、−6。时间越短画面越暗，转盘拖影越小。']];
+const intro='建议先点「增强锐度」，拖动白线经过文字边缘，再把锐度从 112 降到 60、52、0。中间值保留配置曲线，极端值只用于验证。';
+const board=document.createElement('canvas');board.width=960;board.height=540;
+const c=board.getContext('2d',{willReadFrequently:true}),left=el('base').getContext('2d'),right=el('after').getContext('2d');
+function rect(x,y,w,h,fill){c.fillStyle=fill;c.fillRect(x,y,w,h)}
+function textAt(x,y,size,t,fill='#e8f2f5'){c.font='600 '+size+'px "Segoe UI","Microsoft Yahei",sans-serif';c.fillStyle=fill;c.fillText(t,x,y)}
+function chart(){
+ rect(0,0,960,540,'#1d2d37');textAt(35,80,25,'01   /   SD2    GND    D3    D2    CLK');textAt(635,80,18,'SC2336     •     ECO5     /     A');
+ const colors=['#c3c6bf','#dcbc3e','#30b7bb','#57b262','#c262b1','#d4524e','#3b65c6','#484851'];
+ colors.forEach((color,i)=>rect(35+i*111,101,111,92,color));
+ for(let i=0;i<16;i++)rect(35+i*55.5,198,56,49,'rgb('+[15*i+14,15*i+14,15*i+14].join(',')+')');
+ rect(35,271,550,230,'#d4dbd8');textAt(57,332,44,'GND  ·  SD2   /   2632','#263748');
+ textAt(58,374,23,'ESP32-C6-MINI-1    0123456789     AaBb','#243b4e');
+ textAt(58,404,16,'D0   D1   D2   D3   CLOCK   0123456789    +   −   15P   MIPI','#2f4355');
+ let x=58;for(let w of [1,2,3,4,6,9]) {for(let j=0;j<Math.floor(68/2/w);j++)rect(x+2*w*j,425,w,50,'#354047');x+=83}
+ rect(608,271,154,230,'#ccd4d5');c.save();c.translate(684,387);c.rotate(.093);rect(-58,-97,82,194,'#30383d');c.restore();
+ for(let i=0;i<95;i++){let z=350+Math.round(110*Math.sin(i));rect(718+i%20,z,1,1,'#99a4aa')}
+ textAt(786,482,17,'EXPOSURE','#bfcacf');
+}
+chart();
+const original=c.getImageData(0,0,960,540);
+const N=960*540,lum=new Float32Array(N),edge=new Float32Array(N),img=right.createImageData(960,540),frame=left.createImageData(960,540);
+let turn=0,running=!matchMedia('(prefers-reduced-motion: reduce)').matches,full=false;
+function makeTarget(){
+ c.putImageData(original,0,0); c.save();c.translate(851,369);c.rotate(turn);
+ for(let k=0;k<16;k++){c.fillStyle=k%2?'#d5dbdd':'#495a64';c.beginPath();c.moveTo(0,0);c.arc(0,0,72,k*Math.PI/8,(k+1)*Math.PI/8);c.closePath();c.fill()}
+ c.fillStyle='#dc9a36';c.beginPath();c.arc(0,0,10,0,2*Math.PI);c.fill();c.restore();
+ const pixels=c.getImageData(0,0,960,540).data;
+ for(let i=0,p=0;i<N;i++,p+=4)lum[i]=pixels[p]*.299+pixels[p+1]*.587+pixels[p+2]*.114;
+ for(let i=961;i<N-961;i++)edge[i]=lum[i]-(lum[i-960]+lum[i+960]+lum[i-1]+lum[i+1])*.25;
+ return pixels;
+}
+function exposureBlur(i,ms){
+ const x=i%960,y=(i/960)|0;
+ if(x<779||x>923||y<297||y>441)return 0;
+ const offset=Math.max(1,Math.round(ms*.23));
+ return (lum[i-offset]+lum[i+offset]-2*lum[i])*.24;
+}
+function render(){
+ const theta=table[8][values[8]][0]*Math.PI/180,ct=Math.cos(theta),st=Math.sin(theta),
+ gain=table[10][values[10]][0]/1000, gamma=values[9]/100;
+ const map=new Float32Array(256);
+ for(let i=0;i<256;i++) map[i]=255*Math.pow(i/255,1/gamma);
+ const src=makeTarget(),h=table[3][values[3]][0]/32,m=table[3][values[3]][1]/32,
+ bright=table[0][values[0]][0],contrast=table[1][values[1]][0]/132,sat=table[2][values[2]][0]/128,
+ wb=table[4][values[4]],white=table[4][5000],gains=[wb[0]/white[0],1,wb[1]/white[1]],
+ ms=table[6][values[6]][1]/1000,scale=Math.sqrt(gain*ms/15.610),dst=img.data,ref=frame.data;
+ let diff=0;
+ for(let i=0,p=0;i<N;i++,p+=4){
+  const e=edge[i],strong=Math.abs(e)>16,weak=Math.abs(e)<5,normal=weak?0:(strong?1.625:1.5),factor=weak?0:(strong?h:m);
+  const k=lum[i],delta=(factor*.30-.46)*e+exposureBlur(i,ms),d0=(normal*.30-.46)*e+exposureBlur(i,15.610);
+  const u=src[p+2]-k,vv=src[p]-k,r=vv*ct-u*st,b=u*ct+vv*st,g=-(.299*r+.114*b)/.587;
+  const noise=(gain-1)*((i*97%157)/157-.5)*2.2;
+  for(let a=0;a<3;a++) {
+   ref[p+a]=src[p+a]+d0;
+   const shift=values[8]===0?src[p+a]-k:(a===0?r:a===1?g:b);
+   let v=(k+delta+shift*sat)*gains[a]*scale+noise;
+   if(values[9]!==100)v=map[Math.max(0,Math.min(255,Math.round(v)))];
+   dst[p+a]=(v-128)*contrast+128+bright;
+   diff+=Math.abs(dst[p+a]-ref[p+a]);
+  }
+  dst[p+3]=ref[p+3]=255;
+ }
+ left.putImageData(frame,0,0);right.putImageData(img,0,0);
+ el('changed').textContent='模拟平均通道差值  '+(diff/N/3).toFixed(2)+' / 255';
+}
+function compare(){
+ const p=full?0:Number(el('split').value);
+ el('after').style.clipPath='inset(0 0 0 '+p+'%)';el('divider').style.left=p+'%';
+ el('divider').hidden=full; el('split').hidden=full;
+ document.querySelector('.left').hidden=p<10;document.querySelector('.right').hidden=p>90;
+ el('view').textContent=full?'返回分屏':'查看完整调节图';el('compare').textContent=full?'调节后的整幅模拟画面':'左右拖动白线对比同一位置';
+}
+function refresh(){
+ for(const id of ids){
+  const v=values[id],[a,b]=table[id][v];
+  inputs[id].value=v;inputs[id].disabled=!!auto[id] || (id===10 && auto[6]);
+  if(id in auto) el('auto'+id).checked=auto[id];
+  labels[id].textContent=inputs[id].disabled?(id===10?'随 AE':'—'):(id===4?v+' K':id===6?(v/10).toFixed(1)+' ms':id===8?(v/100)+'°':v);
+  readouts[id].textContent=auto[id]?(id===4?'示意 5000 K':'示意 15.6 ms'):
+   id===3?'H '+(a/32).toFixed(3)+' · M '+(b/32).toFixed(3):
+   id===4?'R '+(a/10000).toFixed(2)+' · B '+(b/10000).toFixed(2):
+   id===8?'Windows '+v+' · P4 '+a+'°':id===9?'Y(128) = '+a:
+   id===10?(auto[6]?'关闭自动曝光后可调':(a/1000).toFixed(3)+' ×'):
+   id===6?a+' 行 · '+b+' μs':'ISP '+a;
+ }
+ render();
+}
+function choose(id,v){
+ for(const i of ids) values[i]=defaults[i];auto[4]=auto[6]=true;
+ if(id!==undefined){values[id]=v;if(id in auto)auto[id]=false;if(id===10)auto[6]=false}
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',Number(b.dataset.id)===id));
+ el('hint').textContent=id===undefined?intro:examples.find(a=>a[0]===id)[3];refresh();
+}
+for(const id of ids) {
+ const [,,,min,max,step,def]=data.spec[id];const row=document.createElement('div');row.className='row';
+ row.innerHTML='<div class="line"><label for="v'+id+'">'+names[id]+'</label>'+
+ (id in auto?'<label class="auto"><input type="checkbox" id="auto'+id+'">自动</label>':'')+
+ '<output id="out'+id+'"></output></div><input type="range" id="v'+id+'" min="'+min+'" max="'+max+'" step="'+step+'" value="'+def+'">'+
+ '<div class="scale"><span>'+(id===6?min/10:id===8?min/100+'°':min)+'</span><span id="tip'+id+'"></span><span>'+(id===6?max/10:id===8?max/100+'°':max)+'</span></div>';
+ el('controls').append(row);inputs[id]=el('v'+id);labels[id]=el('out'+id);readouts[id]=el('tip'+id);
+ inputs[id].oninput=()=>{values[id]=Number(inputs[id].value);el('hint').textContent=examples.find(a=>a[0]===id)[3];document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));refresh()};
+ if(id in auto) el('auto'+id).onchange=()=>{auto[id]=el('auto'+id).checked;if(auto[id])values[id]=defaults[id];if(id===6 && auto[id])values[10]=0;inputs[id].value=values[id];inputs[id].oninput()};
+}
+for(const [id,v,label] of examples){const b=document.createElement('button');b.dataset.id=id;b.textContent=label;b.onclick=()=>choose(id,v);el('cases').append(b)}
+el('pause').onclick=()=>{running=!running;el('pause').textContent=running?'暂停转盘':'启动转盘'};
+el('pause').textContent=running?'暂停转盘':'启动转盘';
+el('split').oninput=compare;el('view').onclick=()=>{full=!full;compare()};
+el('reset').onclick=()=>{el('split').value=38;full=false;compare();choose()};
+compare();choose();
+setInterval(()=>{if(running && !document.hidden){turn+=.075;render()}},150);
+</script></body></html>

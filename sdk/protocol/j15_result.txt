@@ -1,0 +1,4 @@
+PASS 50 Hz controls + 11 ranges, IDs, defaults, CRC and reply fields
+PASS 60 Hz controls + 11 ranges, IDs, defaults, CRC and reply fields
+PASS IQD1 write vectors, exposure ticks, interlocks, short read, corrupted byte and semantic errors
+PASS synthetic transport only, chunk boundaries, 55 blocks, ticket and full-buffer CRC

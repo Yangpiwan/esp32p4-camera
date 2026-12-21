@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>澄镜 · 220D 离线画质检查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f6f8;color:#173044;font:14px/1.6 'Microsoft YaHei UI',sans-serif}
+main,header div{max-width:1230px;margin:auto;padding:18px 28px}header{background:#fff;border-bottom:1px solid #dde8ec}
+header div,.flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}h1{font-size:20px;margin:0 auto 0 0}
+h2{font-size:16px;margin:0 0 9px}h1 span{color:#007f76;margin-right:15px}
+button,.button,select,input,textarea{font:inherit;color:inherit;background:#e7f0f4;border:0;border-radius:7px;padding:8px 13px}
+button,.button,select{cursor:pointer}button:disabled{opacity:.45;cursor:default}.main{background:#047f77;color:#fff}
+input,textarea{background:#f7fafc;border:1px solid #cedfe9;width:100%}input[type=file]{display:none}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 352px;gap:16px;margin:15px 0}
+section{background:white;padding:18px;border:1px solid #dce9ee;border-radius:13px;min-width:0}
+#stage{background:#0e202c;color:#ddf9f6;padding:0;display:flex;flex-direction:column;justify-content:center;text-align:center;overflow:hidden;min-height:300px}
+canvas{width:100%;height:auto;cursor:crosshair;touch-action:none;display:block}small,p{color:#526e81;font-size:13px}p{margin:7px 0 14px}
+#msg{padding:11px 15px;background:#e3f5f0;border-radius:8px;color:#08695b;flex:1}#msg.err{background:#fff0e9;color:#9b421f}
+select{width:100%;margin-bottom:7px}textarea{height:74px;resize:vertical;font:13px/1.5 Consolas,monospace}
+table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{text-align:right;border-bottom:1px solid #deeaef;padding:8px 12px}th{color:#456476;background:#edf5f7}
+td:first-child,th:first-child{text-align:left}td:last-child{color:teal;font-weight:600}
+@media(max-width:840px){.grid{grid-template-columns:1fr}main,header div{padding:12px}}
+</style>
+<header><div><h1><span>澄镜</span>220D 离线画质检查</h1><label class="button main">打开原始照片<input type="file" id="file" accept="image/jpeg,image/png"></label>
+<button id="csv" disabled>导出 CSV</button></div></header>
+<main>
+<div class="flex"><div id="msg" role="status">选择工作站保存的 JPEG。图像只在本机内存中读取，不会上传。</div></div>
+<div class="grid">
+<section id="stage"><div id="empty">在照片上拖动鼠标，框选测量区域</div><canvas width="0" height="0" id="pic"></canvas></section>
+<section>
+<h2>测量方式</h2>
+<select id="mode"><option value="spot">灰卡、单色块或单枚比色片</option><option value="grid">24 色卡 · 横向 6 列 × 4 行</option><option value="edge">斜边清晰度 · 近竖直边缘</option></select>
+<p id="hint"></p>
+<small>样本标记</small><input id="info" maxlength="100" placeholder="例：标准档  5700 K  A2  第 1 次">
+<div id="refs"><p>参考值可留空。填入同一批色卡或实测比色片的 L*,a*,b*，每行三列，用逗号分隔。</p>
+<select id="white"><option>D65 / 2°</option><option>D50 / 2°</option></select>
+<textarea id="lab" placeholder="未提供实测基准时不计算 ΔE00"></textarea></div>
+<div class="flex" style="margin-top:12px"><button id="run" class="main" disabled>记录结果</button><button id="clear">清空记录</button></div>
+</section></div>
+<section><h2>测量记录</h2><div style="overflow:auto"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<p>按解码后的 sRGB 估算颜色。D50 使用 Bradford 色适应。近饱和为任一通道 ≥ 250 的比例。仅在均匀灰卡上解读空间信噪比，它受纹理、照明与 JPEG 影响。斜边值仅用于同条件相对比较。</p>
+<small>工程验证工具。没有标准靶、光谱和参考值时，不能确认临床色准、自动判定牙色编号或给出合格结论。</small></section>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id),pi=Math.PI,rad=pi/180;
+const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+const eq=(x,n=2)=>Number.isFinite(x)?x.toFixed(n):"—";
+// CIEDE2000，kL = kC = kH = 1。角差跨 0° 时使用较短弧长。
+function de00([l,a,b],[L,A,B]){
+ const C=(Math.hypot(a,b)+Math.hypot(A,B))/2;
+ const f=x=>Math.sqrt(x**7/(x**7+25**7)),g=1+.5*(1-f(C));
+ const c=Math.hypot(g*a,b),d=Math.hypot(g*A,B),m=(c+d)/2;
+ const h=(x,y)=>{let v=Math.atan2(y,g*x)/rad;return v<0?v+360:v};
+ const p=h(a,b),q=h(A,B),z=q-p,wrap=Math.abs(z)>180;
+ const D=c*d===0?0:z-(wrap?Math.sign(z)*360:0);
+ const H=c*d===0?p+q:(p+q+(wrap?(p+q<360?360:-360):0))/2;
+ const cos=x=>Math.cos(rad*x);
+ const T=1-.17*cos(H-30)+.24*cos(2*H)+.32*cos(3*H+6)-.2*cos(4*H-63);
+ const M=(l+L)/2-50,x=(L-l)/(1+.015*M*M/Math.sqrt(20+M*M));
+ const y=(d-c)/(1+.045*m),u=2*Math.sqrt(c*d)*Math.sin(rad*D/2)/(1+.015*m*T);
+ return Math.sqrt(x*x+y*y+u*u-2*f(m)*Math.sin(60*rad*Math.exp(-(((H-275)/25)**2)))*y*u);
+}
+const lut=Array.from({length:256},(_,i)=>{let v=i/255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4});
+function lab([r,g,b],d50){
+ let x=.4124564*r+.3575761*g+.1804375*b,y=.2126729*r+.7151522*g+.072175*b,z=.0193339*r+.119192*g+.9503041*b;
+ if(d50)[x,y,z]=[1.0478112*x+.0228866*y-.050127*z,.0295424*x+.9904844*y-.0170491*z,-.0092345*x+.0150436*y+.7521316*z];
+ const F=v=>v>216/24389?Math.cbrt(v):((24389/27)*v+16)/116;
+ const X=F(x/(d50?.96422:.95047)),Y=F(y),Z=F(z/(d50?.82521:1.08883));
+ return [116*Y-16,500*(X-Y),200*(Y-Z)];
+}
+function requireOK(ok,reason){if(!ok)throw new Error(reason)}
+function stats(data,d50){
+ let rgb=[0,0,0],lin=[0,0,0],sy=0,syy=0,n=data.length/4,clip=0;
+ for(let i=0;i<data.length;i+=4){
+  let v=.299*data[i]+.587*data[i+1]+.114*data[i+2];
+  for(let j=0;j<3;j++){rgb[j]+=data[i+j];lin[j]+=lut[data[i+j]]}
+  sy+=v;syy+=v*v;if(Math.max(data[i],data[i+1],data[i+2])>=250)clip++;
+ }
+ let mean=sy/n,sd=Math.sqrt(Math.max(0,syy/n-mean*mean));
+ return {rgb:rgb.map(t=>t/n),color:lab(lin.map(t=>t/n),d50),mean,sd,clip:clip*100/n,snr:sd>1e-6&&mean>0?20*Math.log10(mean/sd):NaN};
+}
+// 对 3～10° 斜边拟合直线，在法线方向四倍采样。线扩散函数加窗后寻找首次半幅频率。
+function mtf(data,w,h){
+ requireOK(w>=48&&h>=80,"请框选至少 48 × 80 像素的斜边。");
+ const rows=[],cross=[];
+ for(let j=0;j<h;j++){
+  let line=[];
+  for(let i=j*w*4;i<(j+1)*w*4;i+=4)line.push(.2126*lut[data[i]]+.7152*lut[data[i+1]]+.0722*lut[data[i+2]]);
+  let a=avg(line.slice(0,8)),b=avg(line.slice(-8));
+  requireOK(Math.abs(b-a)>.08,"两侧灰阶差太小，请只框一条黑白斜边。");
+  let edge=line.map(v=>(v-a)/(b-a)),t=edge.findIndex(v=>v>=.5);
+  requireOK(t>13&&t<w-13,"请保留边缘两侧至少 14 像素的纯色区。");
+  cross.push(t-1+(.5-edge[t-1])/(edge[t]-edge[t-1]));rows.push(edge);
+ }
+ const my=(h-1)/2,mx=avg(cross),k=cross.reduce((v,x,i)=>v+(i-my)*x,0)/(h*(h*h-1)/12);
+ let slope=Math.abs(Math.atan(k)/rad),err=Math.sqrt(avg(cross.map((v,i)=>(v-mx-k*(i-my))**2)));
+ requireOK(slope>=2.9&&slope<=10.1&&err<.55,"需要清晰、单一且与竖直方向成 3～10° 的直边。");
+ const a=Array(96).fill(0),n=a.slice();
+ rows.forEach((row,j)=>row.forEach((v,i)=>{
+   let idx=Math.floor((i-mx-k*(j-my))/Math.hypot(1,k)*4+48);
+   if(idx>=0&&idx<96){a[idx]+=v;n[idx]++}
+ }));
+ requireOK(n.every(v=>v>0),"采样不足，请加大取样高度或改变斜边角度。");
+ let esf=a.map((v,i)=>v/n[i]),lsf=esf.slice(1).map((v,i)=>(v-esf[i])*(.54+.46*Math.cos(pi*(i-47)/48)));
+ const amplitude=f=>{let re=0,im=0;lsf.forEach((v,i)=>{let t=2*pi*f*(i-47)/4;re+=v*Math.cos(t);im+=v*Math.sin(t)});return Math.hypot(re,im)};
+ let prev=1,initial=amplitude(0);
+ requireOK(initial>.4,"边缘能量不足。");
+ for(let i=1;i<=500;i++){
+  const t=i/1000,hf=pi*t/4,v=amplitude(t)/initial*hf/Math.sin(hf);
+  if(v<=.5)return (i-1+(prev-.5)/(prev-v))/1000;
+  prev=v;
+ }
+ return null;
+}
+const src=document.createElement("canvas"),frame=src.getContext("2d",{willReadFrequently:true}),pic=$("pic"),view=pic.getContext("2d");
+let box=null,anchor=null,filename="",serial=0,rows=[];
+const header=["样本","色块","R","G","B","均值 Y′","标准差","近饱和 %","空间 SNR dB","白点","L*","a*","b*","ΔE00","MTF50 cy/px","原图","像素区域 x y w h"];
+const message=(s,err=false)=>{$("msg").textContent=s;$("msg").className=err?"err":""};
+function zones(){
+ if(!box)return [];
+ if($("mode").value!=="grid")return [box];
+ const [x,y,w,h]=box;
+ return Array.from({length:24},(_,i)=>[x+(i%6+.30)*w/6,y+(Math.floor(i/6)+.30)*h/4,w/15,h/10].map(Math.round));
+}
+function draw(){
+ view.drawImage(src,0,0);if(!box)return;
+ view.lineWidth=Math.max(1,pic.width/650);view.strokeStyle="#00ffd7";view.strokeRect(...box);
+ view.lineWidth*=.8;view.strokeStyle="#fff";
+ if($("mode").value==="grid")zones().forEach(r=>view.strokeRect(...r));
+}
+$("mode").onchange=()=>{
+ $("hint").textContent={spot:"框选均匀区域，避开反光和边缘。每个比色片单独记录。",grid:"正对色卡，框住等距 6 × 4 网格的外边界。检查 24 个白框均落在色块中央。参考值按从左到右、从上到下排列。",edge:"框选一条与竖直成 3～10° 的斜边，保留两侧平坦区域，避免曝光剪切。"}[$("mode").value];
+ $("refs").hidden=$("mode").value==="edge";$("lab").value="";
+ if(filename)draw();
+};
+$("mode").onchange();
+$("file").onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const id=++serial;box=null;anchor=null;filename="";$("run").disabled=true;
+ try{
+  requireOK(["image/jpeg","image/png"].includes(f.type),"只支持 JPEG 或 PNG。");
+  const img=await createImageBitmap(f);
+  if(id!==serial){img.close();return}
+  requireOK(img.width*img.height<=16000000&&img.width>0&&img.height>0,"分辨率过大或图像无效。");
+  src.width=pic.width=img.width;src.height=pic.height=img.height;
+  frame.fillStyle="white";frame.fillRect(0,0,src.width,src.height);frame.drawImage(img,0,0);img.close();
+  filename=f.name;$("empty").hidden=true;draw();message(filename+"   /   "+pic.width+" × "+pic.height+"   ·   请拖动框选");
+ }catch(err){view.clearRect(0,0,pic.width,pic.height);message(err.message,true)}
+};
+function pos(e){
+ const b=pic.getBoundingClientRect();return [Math.max(0,Math.min(pic.width,Math.round((e.clientX-b.left)*pic.width/b.width))),Math.max(0,Math.min(pic.height,Math.round((e.clientY-b.top)*pic.height/b.height)))];
+}
+pic.onpointerdown=e=>{if(filename){anchor=pos(e);pic.setPointerCapture(e.pointerId);$("run").disabled=true}};
+pic.onpointermove=e=>{
+ if(!anchor)return;
+ let [x,y]=pos(e),[a,b]=anchor;
+ box=[Math.min(x,a),Math.min(y,b),Math.abs(x-a),Math.abs(y-b)];draw();
+};
+pic.onpointerup=e=>{
+ if(!anchor)return;
+ pic.onpointermove(e);anchor=null;
+ $("run").disabled=box[2]<6||box[3]<6;
+ message($("run").disabled?"请加大框选区域。":"已选 "+box[2]+" × "+box[3]+" 像素，点击「记录结果」。");
+};
+pic.onpointercancel=()=>{anchor=null};
+function table(){
+ for(const [tag,id,records] of [["th","head",[header]],["td","body",rows]]){
+  $(id).replaceChildren();
+  for(const line of records){const tr=$(id).insertRow();for(const v of line){const cell=document.createElement(tag);cell.textContent=v;tr.appendChild(cell)}}
+ }
+ $("csv").disabled=rows.length===0;
+}
+function refs(s,count){
+ if(!s.trim())return [];
+ const rr=s.trim().split(/\r?\n/).map(r=>r.trim().split(/[,，\t]/).map(v=>v.trim()===""?NaN:Number(v)));
+ requireOK(rr.length===count&&rr.every(r=>r.length===3&&r.every(x=>Number.isFinite(x)&&Math.abs(x)<=200)&&r[0]>=0&&r[0]<=100),"需要 "+count+" 行有效 L*,a*,b* 参考值。缺少参考值时请留空。");
+ return rr;
+}
+$("run").onclick=()=>{
+ try{
+  const mode=$("mode").value,edge=mode==="edge",white=$("white").value;
+  const parts=zones(),ref=refs(edge?"":$("lab").value,parts.length);
+  let diffs=[],clipped=0;
+  const add=parts.map(([x,y,w,h],i)=>{
+   requireOK(w>=6&&h>=6&&x>=0&&y>=0&&x+w<=src.width&&y+h<=src.height,"取样范围不足或越界，请重新框选。");
+   const data=frame.getImageData(x,y,w,h).data;
+   const s=stats(data,white.includes("50")),delta=ref.length?de00(ref[i],s.color):NaN;
+   if(ref.length)diffs.push(delta);
+   if(s.clip>1)clipped++;
+   const m=edge?mtf(data,w,h):NaN;
+   return [$("info").value||filename,mode==="grid"?i+1:edge?"斜边":"单点",...s.rgb.map(v=>eq(v)),eq(s.mean),eq(s.sd),eq(s.clip),edge?"—":eq(s.snr),white,...s.color.map(v=>eq(v)),eq(delta),m===null?"≤0.5 未见半幅点":eq(m,3),filename,[x,y,w,h].join(" ")];
+  });
+  rows.push(...add);table();
+  message("已记录 "+add.length+" 个区域。"+(diffs.length?" 平均 ΔE00 "+eq(avg(diffs))+"，最大 "+eq(Math.max(...diffs))+"。":"")+(clipped?" "+clipped+" 个区域近饱和超过 1%，建议检查曝光。":""),clipped>0);
+ }catch(e){message(e.message,true)}
+};
+$("clear").onclick=()=>{if(rows.length&&confirm("清空本页记录？")){rows=[];table();message("记录已清空。")}};
+$("csv").onclick=()=>{
+ const cell=x=>{let s=String(x);if(typeof x==="string"&&/^\s*[=+@-]/.test(s)&&!Number.isFinite(Number(s)))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+ const blob=new Blob(["\uFEFF"+[header,...rows].map(r=>r.map(cell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"});
+ const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download="SC2336_220D.csv";a.click();setTimeout(()=>URL.revokeObjectURL(u),2000);
+};
+table();
+</script></html>

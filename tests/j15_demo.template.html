@@ -1,0 +1,141 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC2336 · J15 单口传图与升级演示</title>
+<style>
+*{box-sizing:border-box}body{background:#edf3f6;margin:0;color:#182e43;font:15px/1.65 "Microsoft YaHei UI",sans-serif}header{background:#0e2d41;color:white}h1,h2,p{margin:0}h1{font-size:24px;font-weight:600}h2{font-size:17px}header>div,main{max-width:1420px;margin:auto;padding:20px 34px}header>div,nav,.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}header small{letter-spacing:1px;color:#7adacc;font:600 13px Consolas,monospace}.flag{font-size:13px;color:#b6ece8;padding:6px 11px;border:1px solid #51818a;border-radius:6px}nav{justify-content:start;margin-bottom:15px;gap:8px}button,select{font:inherit;color:#1a3b4e;cursor:pointer;padding:8px 14px;border:1px solid #bed1da;border-radius:6px;background:white}button:hover:enabled{border-color:#007873}button:focus-visible,select:focus-visible{outline:3px solid #efad4b}button:disabled,select:disabled{opacity:.55;cursor:default}button[aria-selected=true],.go{background:#006e67;color:white;border-color:#006e67}.go{font-weight:600;padding:10px 23px}article{background:#fff;border:1px solid #d9e5eb;border-radius:10px;padding:21px 24px;min-width:0}.grid{display:grid;grid-template-columns:1.02fr 1fr;gap:17px}.muted,footer{color:#546f83;font-size:14px}.box{background:#f3f8fa;border-radius:7px;padding:13px 15px;margin:15px 0}.devices{display:flex;align-items:center;gap:8px;margin:9px 0 19px;color:#24465a;font-weight:600}.devices>span{flex:1;padding:8px;border:1px solid #c7dbe1;background:#f1f9fa;border-radius:7px;text-align:center;font-size:14px}.devices>span:nth-child(2){background:#e3f4f1;color:#006e67;border-color:#aed8d2}.frame{background:#122f41;border-radius:6px;position:relative;aspect-ratio:16/9;display:grid;place-items:center;overflow:hidden;color:#a2dcd7}.frame img{width:100%;display:block}.frame strong{position:absolute;max-width:80%;text-align:center;font-size:16px}.table{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:17px 0 5px}.table div{padding-top:9px;border-top:1px solid #dfe8eb;overflow-wrap:anywhere}.table b{display:block;color:#162e43}small{font-size:13px;color:#557080}.chip{color:#007369;background:#e5f6f1;padding:3px 8px;border-radius:5px;font-size:13px}ol{padding:0;list-style:none;margin:15px 0}li{display:flex;gap:12px;align-items:center;padding:9px 0;font-size:14px;line-height:1.5;color:#5c7384}li b{display:grid;place-items:center;border-radius:50%;background:#eaf0f4;width:27px;height:27px;color:#526b7c;font:600 14px Consolas;flex:none}li.active,li.done{color:#123f4a}li.done b{background:#dff4ed;color:#126954}li.active b{background:#007a72;color:white}li.err b{background:#943d17;color:white}.bar{background:#e2edf2;border-radius:7px;overflow:hidden;height:9px;margin:9px 0 15px}.bar div{height:100%;background:#008578;width:0}.num{font:600 14px Consolas;color:#105060}.result{background:#eaf6f2;border-left:4px solid #0a8677;color:#164c46;padding:13px 15px;margin-bottom:15px;min-height:77px;line-height:1.68}.result.warn{background:#fff5e6;color:#74300f;border-color:#ce6a15}.help{margin-top:17px}.help .row{align-items:flex-start;gap:15px}.help .row p{flex:1;min-width:210px}.help b{display:block;margin:9px 0 4px;color:#026e69}footer{padding:14px 0}iframe{width:100%;border:0;border-radius:9px;height:1250px;background:white;display:block}[hidden]{display:none!important}#panel2 p{margin:13px 0}#panel2 b{color:#006b66}#panel2 h2{margin-top:10px}.switch{margin-top:14px}code{font:14px Consolas;overflow-wrap:anywhere}select{max-width:100%}@media(max-width:950px){.grid{grid-template-columns:1fr}main,header>div{padding:16px}article{padding:16px}h1{font-size:21px}.devices>span{font-size:13px}nav button{padding:7px}.frame{max-width:630px;margin:auto}}
+</style></head>
+<body><header><div><div><small>ESP32-P4 FUNCTION EV　 /　SC2336　 /　J15</small><h1>一根 USB 线传图与升级</h1></div><span class="flag">离线演示　·　不访问 USB，不写入设备</span></div></header>
+<main><nav aria-label="功能"><button aria-selected="true">升级流程</button><button aria-selected="false">九项调参</button><button aria-selected="false">AMCap 设置</button></nav>
+<section id="panel0"><div class="grid"><article>
+<div class="row"><h2>设备与视频</h2><span id="device" class="chip">合成图像 · 预览中</span></div>
+<div class="devices"><span>PC 上位机</span>↔<span>J15 · USB HS</span>↔<span>P4 + SC2336</span></div>
+<div class="frame"><img id="picture" src="data:image/jpeg;base64,__PIC__" alt="离线合成的文字和色条测试卡"><strong id="cover"></strong></div>
+<div class="table"><div><small>运行应用</small><b id="current"></b></div><div><small>候选应用 / 写入目标</small><b id="dest"></b></div><div><small>视频与图像控制 · 接口 0 / 1</small><b id="uvc"></b></div><div><small>固件传输 · 接口 2</small><b id="up"></b></div></div>
+<p class="muted switch">图像来自浏览器生成的测试卡。协议记录来自 Windows 上位机和 P4 固件仿真，回放速度不代表真实 USB 用时。</p>
+</article><article>
+<div class="row"><h2>升级验证</h2><select id="case" aria-label="模拟场景"></select></div>
+<ol id="steps"></ol>
+<div class="row"><small id="progress">已写入备用分区</small><span class="num" id="n"></span></div>
+<div class="bar"><div id="fill"></div></div>
+<div class="result" id="result" role="status"></div>
+<div class="row"><button class="go" id="go">回放升级</button><button id="reset">复位演示</button><button id="tune">查看图像调节 →</button></div>
+</article></div>
+<article class="help"><h2>同一个插口，两个用途</h2><div class="row">
+<p><b>平时使用 AMCap</b>选择 SC2336 摄像头。Windows 的摄像头驱动处理视频和滑块。</p>
+<p><b>升级时关闭 AMCap</b>上位机通过另一个逻辑接口向备用分区写入应用。USB 线保持连接。</p>
+<p><b>重启后重新检查</b>确认运行的版本，检查出图和锐度读写，再决定接受或回退。</p></div></article></section>
+<section id="panel1" hidden><iframe id="tuning" title="SC2336 九项调参合成效果"></iframe></section>
+<section id="panel2" hidden><article>
+<h2>第一次部署与以后升级的区别</h2>
+<p>当前 IQ3 使用原厂分区。新方案需要先备份并核对 Flash 内容，再部署包含回退支持的引导器、分区表、初始应用和正确初始化的 OTA 数据。开发板尚未迁移，不能把本演示当成实机烧录入口。</p>
+<h2>AMCap v3.0.9 预览设置</h2>
+<p><b>1　选择摄像头</b>　Devices → Function EV SC2336 USB Camera。只用 J15 的 USB 数据线，J19 仅在调试时使用。</p>
+<p><b>2　设定视频格式</b>　Options → Video Capture Pin → MJPG / 1920×1080 / 30 fps，再开启 Preview。</p>
+<p><b>3　调图</b>　Options → Video Capture Filter。视频处理放大器页查找亮度、对比度、饱和度、锐度、白平衡、色调、Gamma、增益。照相机控制页查找曝光和自动项。实际显示以驱动返回值为准。</p>
+<p><b>4　看效果</b>　先比较饱和度 128 → 0 → 128，再看锐度 52 → 96 → 52。关闭自动白平衡才可手动调色温，关闭自动曝光再调快门和增益。</p>
+<h2>使用配套升级工具</h2>
+<p>退出 AMCap 和其他预览器。线不动，升级工具只打开接口 2。升级中停止取帧。重启会触发 USB 重新识别，重新打开 AMCap 观察实时画面和参数读写。候选版要求在 120 秒内确认，超时走回退流程。</p>
+<p>不要把 WinUSB 装到摄像头接口或复合设备父节点。只看见摄像头时先检查固件版本、接口 2 和 Windows 绑定情况。升级不在 AMCap 菜单内，也无需 AMCap SDK。</p>
+<p><b>实板待验</b>　需查 USB 实际速率、系统驱动绑定、滑块、原始帧、升级中断、试启动回退、稳定帧率和断电后版本。此页不依赖网络，不打开串口或摄像头。</p>
+</article></section>
+<footer>SC2336　·　J15 单口实验　｜　离线数据与实板结论分开记录</footer></main>
+<script>
+const records=__TRACE__,size=__SIZE__,q=id=>document.getElementById(id),buttons=[...document.querySelectorAll("nav button")];
+const guide={
+ normal:['正常升级','启动版本、模拟 JPEG 和两个控制的读写均符合预期，模拟设备已确认新版本。'],
+ normal_A_B:['从 A 写到 B','用另一份同系列测试镜像验证反向换槽。此项只验证 A 到 B 的选择及恢复流程。'],
+ normal_B_A:['从 B 写回 A','再次换槽并复查图像、锐度与饱和度，模拟设备已接受。'],
+ disconnect:['传到一半断线','断开前已接收 348,000 字节。未提交启动分区。恢复连接后应先确认原版本，再从头传输。'],
+ readback:['Flash 回读不一致','传到 100% 仍有可能失败。模拟回读数据出现变化，整包 SHA-256 不符，拒绝切换。'],
+ no_video:['试运行没有图像','有参数回读但没有完整视频帧，已请求回退。实际能否重新出图需要上板确认。'],
+ no_controls:['试运行没有参数','已有测试帧但没有锐度读写证据，已请求回退。实际能否恢复原版需上板确认。'],
+ lost_boot_ack:['切换应答丢失','板端已选定新分区，但电脑没有收到应答。结果待核实，必须先重连查版本，不能盲目重写。'],
+ layout:['旧版分区不兼容','未发现所需双槽布局，禁止开始擦写。原版 IQ3 还需要首次迁移。'],
+ stop:['采集未停下','采集任务未确认停流，拒绝擦写。请先退出预览器。'],
+ crc:['传输包破损','单包 CRC 校验失败，停止写入，原启动分区不变。'],
+ ack:['应答破损','电脑检测到应答校验失败，停止发送并取消本次升级。'],
+ corrupt:['镜像内容损坏','传输包校验通过，但整个 APP 镜像校验失败。禁止切换。'],
+ write:['写入失败','模拟备用分区写入失败，取消会话。没有更改启动目标。'],
+ select:['启动分区选择失败','完整性校验通过，模拟选择启动分区失败。电脑没有报告升级成功。']
+};
+const labels=['退出预览，检查版本和备用分区','停止采集，向备用分区写入 APP','验证完整镜像，读回核对 SHA-256','切换启动目标，USB 重新识别','检查版本、画面和参数回读','确认新版本或请求回退'];
+const list=Object.keys(guide);
+for(const k of list)q('case').add(new Option(guide[k][0],k));
+let timer,active=false,entry,total=0;
+function text(id,s){q(id).textContent=s}
+function version(v){return 'v1.'+v}
+function panel(k){
+ if(active&&k===1)return;
+ buttons.forEach((b,i)=>{b.setAttribute('aria-selected',k===i);q('panel'+i).hidden=i!==k});
+ if(k===1&&!q('tuning').srcdoc){
+    const frame=q('tuning');
+    frame.onload=()=>{const doc=frame.contentDocument,adapt=()=>frame.style.height=doc.body.scrollHeight+32+'px';
+      new ResizeObserver(adapt).observe(doc.body);adapt()};
+    frame.srcdoc=new TextDecoder().decode(Uint8Array.from(atob('__IQ__'),c=>c.charCodeAt(0)));
+ }
+}
+buttons.forEach((b,i)=>b.onclick=()=>panel(i));q('tune').onclick=()=>panel(1);
+function stage(pos,err=false){
+ q('steps').replaceChildren();
+ labels.forEach((s,i)=>{
+  const li=document.createElement('li'),badge=document.createElement('b');
+  li.className=i<pos?'done':i===pos?(err?'err':'active'):'';
+  badge.textContent=i<pos?'✓':i===pos&&err?'!':i+1;li.append(badge,document.createTextNode(s));q('steps').append(li)
+ })
+}
+function picture(label){
+ q('picture').style.visibility=label?'hidden':'visible';text('cover',label);
+ text('device',label?'合成预览暂停':'合成图像 · 预览中');
+}
+function meter(n){
+ const pc=Math.floor(n*100/size);
+ text('n',n.toLocaleString('en-US')+' / '+size.toLocaleString('en-US')+' B   ·   '+pc+'%');q('fill').style.width=pc+'%';
+}
+function lock(v){active=v;[q('case'),q('go'),buttons[1],q('tune')].forEach(el=>el.disabled=v)}
+function reset(){
+ clearTimeout(timer);lock(false);entry=records.find(e=>e.scenario===q('case').value);total=entry.written;
+ stage(-1);meter(0);picture('');text('current',version(entry.version)+'　·　'+entry.prior);
+ text('dest',version(1-entry.version)+'　·　'+entry.target);
+ text('uvc','MJPEG 1080p · 9 项 + 2 开关');text('up','WinUSB · 等待请求');
+ text('go','回放升级');q('result').className='result';text('result','选择模拟场景，点击“回放升级”。正常流程会先停视频，再传入候选 APP。');
+}
+function finish(step){
+ lock(false);const k=entry.scenario,ok=entry.accepted;
+ stage(ok?6:step,!ok);meter(total);
+ text('go','再次回放');text('up',ok?'运行确认完成':entry.rollback_request?'已请求回退':entry.selected?'状态待复核':'停止 · 未切换');
+ q('result').className=ok?'result':'result warn';text('result',guide[k][1]);
+ if(ok){picture('');text('current',version(1-entry.version)+'　·　'+entry.target);text('uvc','合成帧可解码 · 参数读写通过')}
+ else if(entry.selected){text('current',entry.rollback_request?'等待旧版本重启':'等待重连查询');text('uvc','尚未验收');picture(entry.rollback_request?'试运行检查失败，已发送回退请求':'重连后需检查启动版本')}
+ else {text('uvc','原版本保留 · 等待重新预览');picture('未切换启动分区')}
+}
+function later(f,ms=620){timer=setTimeout(f,ms)}
+function replay(){
+ reset();lock(true);const k=entry.scenario;
+ stage(0);picture('模拟退出 AMCap，USB 线保持连接');text('uvc','停止传图');text('up','读取设备状态');
+ text('result','先核对目标型号、版本和备用分区。摄像头与升级接口在同一根 USB 数据线上。');
+ later(()=>{
+   if(!entry.blocks)return finish(0);
+   stage(1);text('up','接收升级包');picture('视频已暂停 · 正在写备用分区');
+   const xs=entry.points.filter(p=>p[0]===3&&p[1]===0);
+   let i=0;function advance(){
+     i=Math.min(xs.length,i+5);meter(xs[i-1][2]);text('result','第 '+i+' 块，共 '+Math.ceil(size/4000)+' 块。先写备用分区，当前版本保留。');
+     if(i<xs.length)return later(advance,41);
+     if(total<size)return later(()=>finish(1));
+     stage(2);text('up','整包校验');text('result','写入完成。板端核验镜像格式与完整性，再从备用分区读回。');
+     later(()=>{
+       if(['corrupt','readback'].includes(k))return finish(2);
+       stage(3);text('up','等待 USB 重连');picture('模拟重新启动 · 等待识别');text('result','模拟校验通过，发送切换启动目标的命令。');
+       later(()=>{
+         if(!entry.trial)return finish(3);
+         stage(4);text('current',version(1-entry.version)+'　·　试运行');text('up','等待确认');
+         const pic=entry.trial.jpeg,ctl=entry.trial.sharp;
+         picture(pic?'':'无视频帧');text('uvc',(pic?'JPEG 正常':'无图像')+' · '+(ctl?'锐度 52 → 96 → 52':'无参数回读'));
+         text('result','模拟主机核对运行版本、ELF 摘要、合成 JPEG 和图像控制。缺少任何一项都不能接受新版本。');
+         later(()=>finish(5),1100)
+       },780)
+     },650)
+   }advance();
+ })
+}
+q('go').onclick=replay;q('reset').onclick=reset;q('case').onchange=reset;reset();
+</script></body></html>
