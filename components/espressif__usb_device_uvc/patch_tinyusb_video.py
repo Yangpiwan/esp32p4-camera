@@ -166,6 +166,23 @@ bool tud_video_n_frame_xfer(uint_fast8_t ctl_idx''')
             '        void const *vc = _get_desc_vc(&_videod_itf[ctl_idx]);\n'
             '        if (_find_desc_entity(vc, entity_id) == _end_of_control_descriptor(vc)) return VIDEO_ERROR_INVALID_UNIT;\n'
             '        return sc2336_entity_request(rhport, stage, request);')
+    # 【新人导读】这里修改构建目录的 TinyUSB 副本。原始文件的校验和替换位置都要吻合。
+    # Method 2 让静态图和视频共用一条传输通道。先接入独立的静态图控制处理函数，
+    # 再在新帧开始时取走一次 pending。整张 JPEG 的各个分包都使用同一个 STI 标志。
+    # 最后一包成功才计 completed，经过 p4x_video_release_frame 的失败才计 failed。
+    # 视频类复位（videod_reset）会清除等待标记。单独重新提交视频格式没有这一步。
+    # 设备计数无法说明电脑是否已经保存照片。
+    replace('#include "sc2336_vc_status.inc"', '#include "sc2336_still.inc"\n#include "sc2336_vc_status.inc"')
+    replace('    case VIDEO_VS_CTL_STILL_IMAGE_TRIGGER:\n', '    case VIDEO_VS_CTL_STILL_IMAGE_TRIGGER:\n      return sc2336_still_control(rhport, stage, request, stm);\n')
+    replace('  hdr->FrameID   ^= 1;', '''  hdr->FrameID   ^= 1;
+  hdr->StillImage = atomic_exchange(&still.pending, false);
+  if (hdr->StillImage) ++still.submitted;''')
+    replace('static void p4x_video_release_frame(videod_streaming_interface_t *stm) {', '''static void p4x_video_release_frame(videod_streaming_interface_t *stm) {
+  if (_videod_streaming_epbuf[stm->index_vc].buf[1] & 0x20) ++still.failed;''')
+    replace('    tud_video_frame_xfer_complete_cb(stm->index_vc, stm->index_vs);',
+            '    if (stm_epbuf->buf[1] & 0x20) ++still.completed;\n    tud_video_frame_xfer_complete_cb(stm->index_vc, stm->index_vs);')
+    replace('  sc2336_vc_status_configure(rhport, false);',
+            '  atomic_store(&still.pending, false);\n  sc2336_vc_status_configure(rhport, false);')
     return source
 
 

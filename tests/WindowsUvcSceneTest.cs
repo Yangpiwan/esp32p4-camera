@@ -1,3 +1,4 @@
+// 这是实板工具，按参数选择只读或控制测试。通过系统相机接口操作时应与纯离线测试分开记录。
 // Windows 标准 UVC 实板验收。只连接指定 ED6325 的 MI_00，不打开 WinUSB，不启动 AMCAP。
 // --output 全新目录 默认只读。--exercise 实测固定场景、自动调节、PTZ 和低照度，逐项恢复。
 // --extended 加测五档逆光、PTZ 每档接收帧率、低照度切手动的联动。--only extended 仅跑这三类。
@@ -59,7 +60,7 @@ static class WindowsUvcSceneTest
     static readonly Dictionary<int,Limits> limits = new Dictionary<int,Limits>();
     static readonly Stopwatch clock = Stopwatch.StartNew();
     static string output;
-    static bool exercise,dark,extended,restoring;
+    static bool exercise,dark,extended,restoring,warmSharp;
     static volatile bool cancelled;
     static int frames = 3;
     static NativeCapture graph;
@@ -859,6 +860,17 @@ static class WindowsUvcSceneTest
             SetPriority(0);
             Wait(1000);
         }
+        if(only=="sharp"){
+            Lock(e,g,w);
+            // 先用最费码率的档位预热，避免刚好在采样中途被迫降低 JPEG 质量。
+            // 预热不计入样本，各组量化表仍由独立脚本逐帧核验。
+            if(warmSharp){
+                var saved=ReadAll("pre_sharp_warm");
+                Set(Sharpness,255); Wait(700); Check(Sharpness,255);
+                Set(Sharpness,saved[Sharpness]); Wait(160);
+            }
+            Levels(Sharpness,new[]{0,52,128,192,255});return;
+        }
         if(only=="live"){Live(e,g,w);return;}
         if(only=="zoom175"){
             if(!Can(Zoom,175) || !Can(Roll,0))throw new IOException("175 unsupported");
@@ -997,6 +1009,7 @@ static class WindowsUvcSceneTest
             string opt=args[i];
             if(!seen.Add(opt))throw new ArgumentException("Duplicate option "+opt);
             if(opt=="--exercise")exercise=true;
+            else if(opt=="--warm-sharp")warmSharp=true;
             else if(opt=="--dark")dark=true;
             else if(opt=="--extended")extended=true;
             else if(opt=="--only" && i+1<args.Length)only=args[++i];
@@ -1009,8 +1022,10 @@ static class WindowsUvcSceneTest
             else throw new ArgumentException("Bad argument "+opt);
         }
         if(only=="extended")extended=true;
-        if(output==null || frames<1 || frames>8 || !new[]{"all","light","auto","image","ptz","backlight","extended","zoom175","live"}.Contains(only) || (!exercise && (only!="all" || dark || extended)) || midGain<=0)
-            throw new ArgumentException("Use --output NEW_DIRECTORY [--frames 1..8] [--exercise [--only all|image|auto|backlight|ptz|light|extended|zoom175|live] [--extended] [--dark] [--lock-exposure -5 --lock-gain 124 --lock-wb 5700 --gain 96]]");
+        if(warmSharp && (only!="sharp" || !exercise))
+            throw new ArgumentException("--warm-sharp requires --exercise --only sharp");
+        if(output==null || frames<1 || frames>8 || !new[]{"all","light","auto","image","ptz","backlight","extended","zoom175","live","sharp"}.Contains(only) || (!exercise && (only!="all" || dark || extended)) || midGain<=0)
+            throw new ArgumentException("Use --output NEW_DIRECTORY [--frames 1..8] [--exercise [--only all|image|auto|backlight|ptz|light|extended|zoom175|live|sharp] [--extended] [--dark] [--lock-exposure -5 --lock-gain 124 --lock-wb 5700 --gain 96]]");
         if(Directory.Exists(output)||File.Exists(output))throw new IOException("Use a new output directory");
         Directory.CreateDirectory(output);
     }
@@ -1023,7 +1038,7 @@ static class WindowsUvcSceneTest
             Parse(args);
             using(log=new StreamWriter(new FileStream(FileAt("events.jsonl"),FileMode.CreateNew,FileAccess.Write,FileShare.Read),new UTF8Encoding(false))){
                 log.AutoFlush=true;
-                Record("request",Obj("exercise",exercise,"only",only,"dark",dark,"extended",extended,"lock_exposure",lockExposure,"lock_gain",lockGain,"lock_wb",lockWb,"test_gain",midGain,"frames_per_group",frames));
+                Record("request",Obj("exercise",exercise,"only",only,"dark",dark,"extended",extended,"lock_exposure",lockExposure,"lock_gain",lockGain,"lock_wb",lockWb,"test_gain",midGain,"frames_per_group",frames,"warm_sharp",warmSharp));
                 try{ Run(); }catch(Exception e){failures.Add(e.ToString());}
             }
             if(cancelled)failures.Add("Cancelled");

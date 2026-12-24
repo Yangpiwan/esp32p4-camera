@@ -117,8 +117,51 @@ class Test:
         if save:(dest/(save+'.pkt')).write_bytes(b)
         return r[6:22]
 
+def unplug_during_current():
+    """在第 40 次有效电压即将进入历史时拔板，检查实时状态、历史以及重插消抖。"""
+    class Detector(Test):
+        # 初始化和前 39 笔始终在位。仅在目标 ADC 通道第一次读取时改变识别脚。
+        unplug_at = None
+        fail_at = None
+
+        def hook(self, u, pc, size, name):
+            if name == "adc_oneshot_read":
+                channel = u.reg_read(A0 + 1)
+                if channel == self.unplug_at:
+                    self.id[23] = 1
+                    self.unplug_at = None
+                self.adc_error = channel == self.fail_at
+            super().hook(u, pc, size, name)
+
+    # GPIO21 放大输出、GPIO22 基准电压，分别对应 ADC 通道 5 和 6。
+    # 除驱动报错外，另测基准越界、数值仍正常但识别脚已断开的情况。
+    for channel, adc_failure, ref in ((5, True, 500), (6, True, 500), (6, False, 650), (6, False, 500)):
+        assert not disk
+        sim = Detector()
+        sim.run("power_confirm")
+        sim.id[23] = sim.id[5] = 0
+        sim.fail_at = channel if adc_failure else None
+        sim.mv[6] = ref
+        sim.advance(2 + 39)
+        previous = sim.read()
+        expected = (8, 5000, 65535) if adc_failure or ref > 600 else (2, 5000, 700)
+        assert (previous[1], *previous[9:11]) == expected and not disk
+        sim.unplug_at = channel
+        sim.advance()
+        current = sim.read()
+        assert sim.unplug_at is None and current[1] == 1 and current[9:11] == (0, 0) and not disk, (
+            "拔板后仍有读数或写入了历史", channel, current, list(disk))
+        sim.id[23] = 0
+        sim.advance(2)
+        assert sim.read()[1] == 0
+        sim.advance()
+        assert sim.read()[1] == expected[0] and not disk
+    print("PASS unplug during current ADC/scale, no stale voltage or history, replug debounce", flush=True)
+
+
 if __name__=='__main__':
     print('SIMULATED only: '+root.name,flush=True)
+    unplug_during_current()
     x=Test()
     x.advance(5)
     assert x.read()[1:5]==(1,1,0,0) and x.calls==27

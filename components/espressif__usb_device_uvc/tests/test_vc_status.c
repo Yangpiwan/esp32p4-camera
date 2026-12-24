@@ -1,3 +1,4 @@
+// 端点忙时不能把请求算成已完成。测试按提交与完成回调的先后顺序核对通知状态。
 /* 离线运行实际 VC 通知代码。模拟端点占用、短包、提交失败和模式切换，不访问 USB。 */
 #include <stdbool.h>
 #include <stdint.h>
@@ -11,6 +12,9 @@ typedef int portMUX_TYPE;
 typedef int xfer_result_t;
 static bool ready, busy, reject;
 static unsigned transfers, n;
+static uint32_t tick;
+#define xTaskGetTickCount() tick
+#define pdMS_TO_TICKS(x) (x)
 static uint8_t *wire;
 static bool tud_ready(void) { return ready; }
 static bool usbd_edpt_claim(unsigned port, unsigned ep)
@@ -51,6 +55,155 @@ static void done(unsigned result, unsigned bytes)
     busy = false;
     sc2336_vc_status_complete(result, bytes);
     sc2336_vc_status_poll();
+}
+
+/* UVC 1.1 表 2-3，来源为接口 1 的 VS 按钮。 */
+static bool shutter_packet(unsigned state)
+{
+    return busy && wire && !vc_lock && n == 4 && wire[0] == 2 && wire[1] == 1 &&
+           wire[2] == 0 && wire[3] == state;
+}
+
+static bool totals(uint32_t sent, uint32_t lost)
+{
+    uint32_t actual_sent, actual_lost;
+    camera_uvc_shutter_counts(&actual_sent, &actual_lost);
+    return !vc_lock && sent == actual_sent && lost == actual_lost;
+}
+
+/* 先证明无预览不积压，再模拟快门与 ISP 属性并发，核对异步传输完成顺序。 */
+static int test_shutter(void)
+{
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(0,1));
+    camera_uvc_auto_value_notify(3,8,255);
+    sc2336_vc_status_poll();
+    CHECK(packet(3,8,false,255));
+    camera_uvc_shutter_notify();
+    camera_uvc_auto_value_notify(3,8,52);
+    sc2336_vc_preview(true);
+    CHECK(packet(3,8,false,255));
+    done(0,n);
+    CHECK(shutter_packet(1) && totals(0,1));
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    done(0,n);
+    CHECK(shutter_packet(0) && totals(0,1));
+    done(0,n);
+    CHECK(shutter_packet(1) && totals(1,1));
+    done(0,n);
+    CHECK(shutter_packet(0));
+    done(0,n);
+    CHECK(packet(3,8,false,52) && totals(2,1));
+    done(0,n);
+    CHECK(!busy && camera_uvc_status_counts()==0);
+
+    /* 提交没成功时 DMA 未接手，允许重试。完成结果不明时绝不重复发按下包。 */
+    reject = true;
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(2,1));
+    reject = false;
+    sc2336_vc_status_poll();
+    CHECK(shutter_packet(1));
+    done(0,3);
+    CHECK(shutter_packet(0));
+    done(0,n);
+    CHECK(!busy && totals(2,2));
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(shutter_packet(1));
+    done(0,n);
+    CHECK(shutter_packet(0));
+    done(1,0);
+    CHECK(shutter_packet(0) && totals(2,2));
+    done(0,n);
+    CHECK(!busy && totals(3,2));
+
+    /* 短暂停流后直接重开、长时间不读取端点，均不能在新预览补发。 */
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(false);
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(3,3));
+    camera_uvc_shutter_notify();
+    tick += 500;
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(3,4));
+    tick += 500;
+    camera_uvc_shutter_notify();
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(3,5));
+
+    /* tick 回卷后有效按键依然可用。USB 总线复位后清空在途状态和旧计数。 */
+    tick = UINT32_MAX-15;
+    sc2336_vc_preview(true);
+    camera_uvc_shutter_notify();
+    tick = 15;
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(shutter_packet(1));
+    sc2336_vc_status_configure(1,false);
+    done(0,n);
+    sc2336_vc_status_configure(1,true);
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(0,0));
+
+    /* 主机不再读视频时，不能仅靠上一次视频帧投递快门。 */
+    camera_uvc_shutter_notify();
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(0,0));
+    tick += 500;
+    sc2336_vc_status_poll();
+    CHECK(!busy && totals(0,1));
+
+    /* 连续按键不能被合并，等待空间耗尽时整对丢弃并且只记一次。 */
+    sc2336_vc_preview(true);
+    for (int i=0; i<5; ++i) camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(totals(0,2));
+    for (int i=0; i<4; ++i) {
+        CHECK(shutter_packet(1));
+        done(0,n);
+        CHECK(shutter_packet(0));
+        done(0,n);
+    }
+    CHECK(!busy && totals(4,2));
+
+    /* 松开包一直失败时有界重试，后续的属性通知仍然能完成。 */
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(shutter_packet(1));
+    camera_uvc_ct_notify(11,150,0);
+    done(0,n);
+    for (int i=0;i<3;++i) {
+        CHECK(shutter_packet(0));
+        done(1,0);
+    }
+    CHECK(packet(1,11,false,150) && totals(4,3));
+    done(0,n);
+    CHECK(!busy && !vc_lock && !atomic_load(&vc_pending));
+
+    /* 预览刚停时，已提交的按下仍配对松开，尚未提交的下一次点击丢弃。 */
+    camera_uvc_shutter_notify();
+    camera_uvc_shutter_notify();
+    sc2336_vc_preview(true);
+    sc2336_vc_status_poll();
+    CHECK(shutter_packet(1));
+    sc2336_vc_preview(false);
+    done(0,n);
+    CHECK(shutter_packet(0) && totals(4,4));
+    done(0,n);
+    CHECK(!busy && totals(5,4));
+    return 0;
 }
 int main(void)
 {
@@ -151,5 +304,13 @@ int main(void)
     sc2336_vc_status_configure(1, true);
     sc2336_vc_status_poll();
     CHECK(!busy && !vc_lock && !atomic_load(&vc_pending) && camera_uvc_status_counts()==0);
-    return 0;
+    camera_uvc_auto_value_notify(3,8,224);
+    sc2336_vc_status_poll();
+    CHECK(packet(3,8,false,224));
+    camera_uvc_auto_value_notify(3,8,52);
+    done(0,n);
+    CHECK(packet(3,8,false,52));
+    done(0,n);
+    CHECK(!busy);
+    return test_shutter();
 }

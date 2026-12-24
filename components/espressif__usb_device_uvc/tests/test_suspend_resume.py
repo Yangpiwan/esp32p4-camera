@@ -1,4 +1,5 @@
 """对产品suspend/resume回调注入有/无活动流，验证恢复时重新启动输入。"""
+# 模拟总线挂起前是否在推流。恢复时只有原先活动的输入才应重新启动。
 from pathlib import Path
 import argparse
 import subprocess
@@ -20,6 +21,7 @@ PRELUDE=r'''
 #include <stdint.h>
 #include <stdio.h>
 #define UVC_CAM_NUM 1
+static void sc2336_vc_preview(bool frame){(void)frame;}
 #define UVC_FRAME_NUM 1
 #define ESP_OK 0
 #define portMAX_DELAY 0
@@ -32,7 +34,8 @@ PRELUDE=r'''
 #define atomic_load(p) (*(p))
 typedef int esp_err_t;
 static bool usb_streaming=true;
-static bool tud_mounted(void){return true;}
+/* 测试中日志参数不会求值，使用宏模拟枚举状态。 */
+#define tud_mounted() true
 static unsigned start_count,stop_count;
 static bool input_active=true;
 static int start_ok=1;

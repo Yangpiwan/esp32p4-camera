@@ -3,6 +3,7 @@
 在 P4 ISP 硬件 API 入口记录参数，在传感器控制边界记录行数，模拟自动曝光启停应答。
 结构偏移仅用于这一版 IDF 5.5.3、esp_video 2.5.0 和 TinyUSB 0.21.0。改版本后需复核。
 """
+# 从链接产物读取符号地址，保留实际固件的内部调用。替代外设返回值的地方也是离线验证的边界。
 import sys,struct,json,hashlib,re
 from pathlib import Path
 from elftools.elf.elffile import ELFFile
@@ -71,7 +72,7 @@ def system(machine,pc,sz,name):
     elif name=='camera_uvc_mode_notify':
         state['mode_event']=(a,b)
     elif name=='tud_control_xfer':
-        check(b==req and (d in (1,2,3,4,8) if read(req,'B')[0] in (0x21,0xa1) else 1<=d<=4096),'invalid EP0 data length')
+        check(b==req and ((d in (1,2,3,4,8) or (d==11 and read(req+2,'HH') in ((0x300,1),(0x400,1)))) if read(req,'B')[0] in (0x21,0xa1) else 1<=d<=4096),'invalid EP0 data length')
         if d==8 and read(req,'B')[0] in (0x21,0xa1):
             check(expanded_ct and read(req+2,'HH')==(0x0d00,0x0100),'only CT PanTilt may transfer eight bytes')
         state['payload']=c;value=1
@@ -108,10 +109,11 @@ def system(machine,pc,sz,name):
             return
     elif name=='esp_isp_wbg_set_wb_gain': state['wb']=read(b,'III')
     reg(A0,value);reg(PC,rd(RA))
-extra=('camera_uvc_auto_value_notify',) if lut['scene'].startswith('sc2336-j15-v1.8.') else ()
+extra=('camera_uvc_auto_value_notify',) if revision>=(1,8,0) else ()
 if extra and not globals().get('emulate_sharp_registers',False):
     extra+=('esp_isp_bf_configure','esp_isp_bf_enable','esp_isp_bf_disable')
-    if __name__=='__main__': extra+=('memcmp',)
+if extra and (__name__=='__main__' or globals().get('emulate_sharp_registers',False)):
+    extra+=('memcmp',)
 for hook in extra+('camera_uvc_mode_notify','profile_begin_edit','profile_end_edit','memset','memcpy','strcmp','_lock_acquire','_lock_release','esp_log_timestamp','esp_log',
              'tud_control_xfer','esp_isp_gamma_configure','esp_isp_gamma_enable','ioctl','esp_ipa_pipeline_ioctl','xQueueTakeMutexRecursive','xQueueGiveMutexRecursive',
              'esp_isp_color_configure','esp_isp_sharpen_configure','esp_isp_sharpen_enable',
@@ -183,13 +185,27 @@ if __name__=='__main__':
                     lo+=(5*max(0,v-52)+101)//203
                 if lut['scene'].startswith('sc2336-j15-v1.7.9'):
                     lo+=(8*max(0,v-52)+101)//203
-                if lut['scene'].startswith('sc2336-j15-v1.8.'):
+                if revision>=(1,8,0):
                     n=max(0,v-52)
                     hi=10+(58*(203-n)**2+20604)//41209
                     lo=2+(4*n+101)//203
-                    if not lut['scene'].startswith('sc2336-j15-v1.8.0'):
+                    if revision>=(1,8,1):
                         hi=13+(55*(203-n)**2+20604)//41209
                         lo=2+(8*(406-n)*n+20604)//41209
+                    if revision>=(1,9,0):
+                        lo=2+((4 if revision>=(1,9,1) else 3)*min(n,48)+24)//48
+                        expected_mid=6+(106*n+101)//203
+                        if revision>=(1,9,3):
+                            expected_mid=round(6+170*(1.5*n/203-0.5*(n/203)**2))
+                        if revision>=(1,9,4):
+                            hi=15+(53*(203-n)**2+20604)//41209
+                            lo=2+(6*min(n,48)+24)//48
+                        if revision>=(1,9,5):
+                            hi=24+(44*(203-n)**2+20604)//41209
+                            lo=2+(7*min(n,48)+24)//48
+                            expected_mid=6+(42*n+101)//203
+                        check(b==((6*v+26)//52 if v<=52 else expected_mid),
+                              f'mid texture coefficient {v=} {b=}')
                     check(state['bf_level']==2+(18*max(0,52-v)+26)//52,'BF soft range')
             ok=state['sharp']==(a,b,hi,lo)
         if i==4:
@@ -206,7 +222,7 @@ if __name__=='__main__':
     center={i:(a,b) for i,v,a,b in lut['samples'] if v==lut['spec'][i][-1]}
     check(state['color'][:2]==(center[1][0],center[2][0]) and state['color'][3]==0 and state['sharp'][:2]==center[3]
           and state['agc']==1 and transfer(6,0x86)==15 and transfer(4,0x86)==(15 if lut['spec'][5][-1] else 11),'restore failed')
-    if lut['scene'].startswith('sc2336-j15-v1.8.'):
+    if revision>=(1,8,0):
         check(transfer(5,1,0)==0 and transfer(7,1,1)==1,'manual mode')
         state['live']={}
         check(transfer(5,1,1)==1 and transfer(7,1,8)==8,'auto mode')

@@ -3,6 +3,7 @@
  */
 #include "esp_rom_sys.h"
 
+/* 每个硬件确认最多轮询 2000 次，每次未就绪延时 1 微秒。超时向上报告失败。 */
 static bool p4x_dwc2_wait_bits(volatile uint32_t *reg, uint32_t mask, bool set)
 {
   for (unsigned attempt = 0; attempt < 2000; ++attempt) {
@@ -12,6 +13,7 @@ static bool p4x_dwc2_wait_bits(volatile uint32_t *reg, uint32_t mask, bool set)
   return false;
 }
 
+/* 只处理本机视频端点 0x81。成功时清空旧传输，失败时上层继续禁止复用发送区。 */
 bool p4x_dcd_bulk_rearm(uint8_t rhport, tusb_desc_endpoint_t const *ep, bool reset_toggle)
 {
   if (ep->bEndpointAddress != 0x81 || ep->bmAttributes.xfer != TUSB_XFER_BULK ||

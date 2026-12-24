@@ -1,6 +1,16 @@
-/* 板级入口集中管理 Function EV 的 SCCB 引脚和 CSI 供电，供 app_main 上电时调用一次。 */
+/**
+ * @file  camera_board.h
+ * @brief 提供上电时初始化摄像头硬件的入口。
+ *
+ * 【新人导读】app_main() 先调用这里声明的函数，成功后才启动采集。
+ * 要查摄像头接了哪两个控制引脚、谁给图像接收电路供电，打开 camera_board.c。
+ */
 #pragma once
 #include "esp_err.h"
 
-/* 原样返回 esp_video_init 的结果。成功后由 camera_service 检查传感器和首帧。 */
+/**
+ * @brief 把摄像头的接线和供电配置交给驱动，准备好可供采集模块打开的视频设备。
+ * @return ESP_OK 表示初始化成功。失败时返回驱动错误码。
+ *         是否接对了型号、是否真的能拍到第一张图，由 camera_service_start() 接着检查。
+ */
 esp_err_t camera_board_start(void);

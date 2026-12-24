@@ -2,6 +2,7 @@
 #include "SC2336_Camera.h"
 #include <stdio.h>
 
+/* 用模拟设备验证手动白平衡 5500 K 的写入和读回，出错也要关闭会话。 */
 int main(void)
 {
     CameraHandle h = NULL;

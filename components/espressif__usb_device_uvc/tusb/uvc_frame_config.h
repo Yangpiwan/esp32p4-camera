@@ -4,6 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file  uvc_frame_config.h
+ * @brief 从 sdkconfig.h 读取视频规格，供 USB 描述符与开流时的参数检查共同使用。
+ *
+ * 【新人导读】宽高按像素计，帧率按每秒帧数计。这里声明的是设备支持的规格，实际帧率要在电脑统计。
+ */
+
 #pragma once
 #include "sdkconfig.h"
 

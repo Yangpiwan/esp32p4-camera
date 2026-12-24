@@ -2,6 +2,7 @@
 用法：先运行 tests/run_offline.py，然后 python -B tests/isp_parameters_elf.py [工程根目录] [offline.json 所在目录]。
 沿用 run_linked_elf.py 的 IDF 5.5.3 / esp_video 2.5.0 模拟边界，不打开设备，不写测试文件。
 """
+# 期望值来自本工程的配置文件，实际值来自模拟器拦截的驱动参数。对照前先核实二者属于同一构建。
 import argparse
 import hashlib
 import json
@@ -63,6 +64,8 @@ class DriverProbe:
         self.isp = env["isp"]
         self.private = env["private"]
         self.env_mmio = env.get("emulate_sharp_registers", False)
+        self.transfer = env["transfer"]
+        self.revision = env["revision"]
         self.seen = {}
         self.state = env["state"]
         self.calls = env["calls"]
@@ -185,6 +188,8 @@ class DriverProbe:
                     expected = sum(v << (5*x) for x,v in enumerate(edge["matrix"][row*3:row*3+3]))
                     check(self.read(0x2700f8+4*row)[0] & 0x7fff == expected, f"FILTER{row} gain {gain}")
                 check(self.read(0x270270)[0] & (1<<6), f"shadow request gain {gain}")
+                if self.revision >= (1,9,0) and gain == int(sh["gain"] * 1000):
+                    self.verify_sharpness(edge, gain, control, blur["level"])
             if last is None:
                 check(self.seen.get("demosaic_enable") and self.calls.get("esp_isp_sharpen_enable"),
                       "demosaic or sharpen not enabled")
@@ -194,6 +199,53 @@ class DriverProbe:
                       f"sharp_HM_Q3.5={sharp[:2]} thresholds_HL={sharp[2:]}")
             last = current
         print("PASS BF, demosaic and sharpening at", len(gains), "gain inputs including 193 SC2336 steps")
+
+    def verify_sharpness(self, edge, gain, neutral, bf_base):
+        """由 USB SET_CUR 进入真实固件，检查 P4 锐化寄存器、帧更新请求和恢复值。"""
+        noisy = gain >= 12000
+        before = self.state["color"]
+        rows = self.read(0x2700f8, "3I")
+        top = (255, 72, 16, 7) if noisy else (255, 112, 13, 5)
+        bf_extra = 0
+        if self.revision >= (1,9,1):
+            top = (255, 80, 16, 9) if noisy else (255, 112, 13, 6)
+            bf_extra = 4 if bf_base >= 8 else 2 if bf_base >= 5 else 0
+        if self.revision >= (1,9,2):
+            top = (255, 96, 12, 5) if noisy else (255, 112, 13, 6)
+            bf_extra = 0
+        if self.revision >= (1,9,3):
+            top = (255, 144, 13, 7) if noisy else (255, 176, 13, 6)
+        if self.revision >= (1,9,4):
+            top = (255, 144, 18, 12) if noisy else (255, 176, 15, 8)
+        if self.revision >= (1,9,5):
+            top = (80, 32, 30, 12) if noisy else (96, 48, 24, 9)
+        for level in (128, 192, 255, 52):
+            n = level - 52
+            expected = []
+            for idx,key in enumerate(("h_coeff", "m_coeff")):
+                base = int(edge[key] * 32)
+                if (1,9,3) <= self.revision < (1,9,5) and idx==1:
+                    expected.append(({52:1,128:71,192:115,255:144} if noisy else
+                                     {52:6,128:90,192:141,255:176})[level])
+                else:
+                    expected.append(base + ((top[idx] - base) * n + 101) // 203)
+            expected.append(top[2] + ((edge["h_thresh"] - top[2]) * (203 - n)**2 + 20604) // 41209)
+            expected.append(top[3] if level > 52 else edge["l_thresh"])
+            control = sum(v << shift for v,shift in zip(expected, (24,16,8,0)))
+            check(self.transfer(3,1,level)==level and self.transfer(3,0x81)==level, f"UVC sharp {level}")
+            bf_expected = bf_base + (n*bf_extra + 101)//203
+            check(self.seen["bf_configure"][0]==bf_expected, f"BF {gain} {level}")
+            check(self.read(0x2700f4)[0]==control, f"CTRL0 {gain} {level}")
+            expected_rows = rows
+            if (1,9,2) <= self.revision < (1,9,5) and noisy and level>=112:
+                expected_rows = tuple((old & ~0x7fff) | row for old,row in zip(rows,(2050,256,2050)))
+            if (1,9,3) <= self.revision < (1,9,5) and (not noisy or self.revision >= (1,9,4)) and level>=112:
+                expected_rows = tuple((old & ~0x7fff) | row for old,row in zip(rows,(3075,128,3075)))
+            check(self.read(0x2700f8, "3I")==expected_rows and self.read(0x270270)[0] & (1<<6),
+                  f"kernel/update {gain} {level}")
+            check(self.state["color"]==before, f"color changed on sharp {gain} {level}")
+        check(self.read(0x2700f4)[0]==neutral, f"neutral restore {gain}")
+        print(f"PASS gain={gain/1000:g} sharpness 128/192/255/52, max HMHL={top}, BF {bf_base}->{bf_base+bf_extra}->{bf_base}, color unchanged")
 
 
 def main():

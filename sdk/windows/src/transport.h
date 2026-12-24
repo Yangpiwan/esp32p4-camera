@@ -13,4 +13,5 @@ struct Transport {
 };
 // device 为 NULL 时只允许恰好一台，非空表示明确的设备路径。source 仅供 Windows 既有 DirectShow 源。
 int platform_open(Transport *out, const char *device, void *source);
+// 打开内存中的演示会话，只验证命令行为，不读取摄像头。
 int demo_open(Transport *out);

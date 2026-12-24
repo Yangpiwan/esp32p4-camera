@@ -1,6 +1,9 @@
 """用当前 SC2336 官方菜单和 Windows Gamma 标度生成只读表，省去逐帧幂运算。"""
 from pathlib import Path
 import re, sys
+# 由 isp_camera.cmake 按顺序提供 SC2336 驱动 .c 路径、绝对增益上限（1000 对应 1 倍）、
+# 构建目录内的输出头文件。菜单结构变化时中止生成，防止同一滑块档位写到错误的增益。
+# 输出数组的第一个下标分别对应增益档位 0～192 和伽马档位减 1。
 sensor=Path(sys.argv[1]).read_text(encoding='utf-8')
 section=sensor.split('#elif CONFIG_CAMERA_SC2336_DIG_GAIN_PRIORITY')[1].split('sc2336_total_gain_val_map[] = {')[1].split('};')[0]
 values=list(map(int,re.findall(r'^\s*(\d+),',section,re.M)))

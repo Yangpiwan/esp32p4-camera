@@ -4,6 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/**
+ * @file  usb_device_uvc.h
+ * @brief 定义相机服务交给 USB 组件的配置、取帧回调和发送区。
+ *
+ * 【新人导读】camera_uvc.c 借出一帧 JPEG。组件复制后归还取帧区，USB 发送结束后才可覆盖发送区。
+ */
+
 #pragma once
 
 #include <stdint.h>
@@ -69,22 +76,18 @@ typedef struct {
 } uvc_device_config_t;
 
 /**
- * @brief Configure the UVC device by uvc device number
- *
- * @param index UVC device index number [0,1]
- * @param config  Configuration for the UVC device
- * @return ESP_OK on success
- *         ESP_ERR_INVALID_ARG if the configuration is invalid
- *         ESP_FAIL if the UVC device could not be initialized
+ * @brief 登记指定相机的回调和发送区，调用时尚未启动 USB。
+ * @param index 相机编号。本工程为单相机，只能填 0。
+ * @param config 组件保存配置副本。调用方须确保其中指向的内存持续有效。
+ * @return ESP_OK 表示已登记。编号、回调或缓冲无效时返回 ESP_ERR_INVALID_ARG。
  */
 esp_err_t uvc_device_config(int index, uvc_device_config_t *config);
 
 /**
- * @brief Initialize the UVC device, after this function is called, the UVC device will be visible to the host
- *       and the host can open the UVC device with the specific format and resolution.
- *
- * @return ESP_OK on success
- *         ESP_FAIL if the UVC device could not be initialized
+ * @brief 在 CPU0 依次准备 USB 物理接口、协议栈和后台任务。
+ * @return ESP_OK 仅表示板端已启动，电脑还需枚举和选定视频格式。
+ *         调用条件不符返回 ESP_ERR_INVALID_STATE，物理接口申请失败返回驱动错误。
+ *         互斥锁或任务创建失败返回 ESP_ERR_NO_MEM，事件组或协议栈启动失败返回 ESP_FAIL。
  */
 esp_err_t uvc_device_init(void);
 

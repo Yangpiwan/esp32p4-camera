@@ -1,3 +1,4 @@
+# 用 Android NDK 编译调用示例。目标平台的库与头文件由上位机 SDK 提供。
 cmake_minimum_required(VERSION 3.18)
 project(sc2336_android LANGUAGES CXX)
 if(NOT ANDROID)

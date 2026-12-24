@@ -12,9 +12,11 @@ static const WireSpec wire_specs[CAM_CONTROL_COUNT]={
     {1,13,8,{-10,10,1,0,0}}, {1,15,2,{-180,180,1,0,0}},
     {3,5,1,{0,2,1,1,0}}, {1,3,1,{0,1,1,0,0}}
 };
+// 按小端从已校验长度的 UVC 字段读取 n 个字节，最多 4 字节。
 static inline uint32_t unpack(const uint8_t *p,int n){
     uint32_t v=0;for(int i=n-1;i>=0;--i)v=v*256+p[i];return v;
 }
+// 按描述表给出的宽度写入低 n 字节，目标缓冲由调用方提供。
 static inline void pack(uint8_t *p,int n,uint32_t v){
     for(int i=0;i<n;++i){p[i]=(uint8_t)v;v>>=8;}
 }

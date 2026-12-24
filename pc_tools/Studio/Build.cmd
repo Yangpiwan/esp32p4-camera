@@ -1,4 +1,5 @@
 @echo off
+rem 编译旧版 Studio。只生成本地程序，当前 UVC 预览和拍照无需运行它。
 setlocal
 cd /d "%~dp0"
 set "FX=%SystemRoot%\Microsoft.NET\Framework\v4.0.30319"

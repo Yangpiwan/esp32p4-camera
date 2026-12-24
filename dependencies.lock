@@ -12,7 +12,7 @@ dependencies:
   espressif/eppp_link:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__eppp_link
+      path: components/espressif__eppp_link
       type: local
     version: 1.1.6
   espressif/esp_cam_sensor:
@@ -58,7 +58,7 @@ dependencies:
   espressif/esp_hosted:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__esp_hosted
+      path: components/espressif__esp_hosted
       type: local
     version: 2.13.1
   espressif/esp_ipa:
@@ -90,7 +90,7 @@ dependencies:
   espressif/esp_serial_slave_link:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__esp_serial_slave_link
+      path: components/espressif__esp_serial_slave_link
       type: local
     version: 1.1.2
   espressif/esp_video:
@@ -142,7 +142,7 @@ dependencies:
   espressif/esp_wifi_remote:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__esp_wifi_remote
+      path: components/espressif__esp_wifi_remote
       type: local
     version: 1.6.5
   espressif/tinyusb:
@@ -164,7 +164,7 @@ dependencies:
   espressif/usb_device_uvc:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__usb_device_uvc
+      path: components/espressif__usb_device_uvc
       type: local
     version: 1.2.0~1
   espressif/usb_host_uvc:
@@ -194,7 +194,7 @@ dependencies:
   espressif/wifi_remote_over_eppp:
     dependencies: []
     source:
-      path: D:\Embedded\ESP32P4X\projects\p4_function_ev_sc2336_camera\components\espressif__wifi_remote_over_eppp
+      path: components/espressif__wifi_remote_over_eppp
       type: local
     version: 0.3.3
   idf:

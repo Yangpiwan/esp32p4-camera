@@ -24,6 +24,13 @@
  *
  */
 
+/**
+ * @file  usb_descriptors.c
+ * @brief 根据板端配置回答电脑的 USB 枚举请求。
+ *
+ * 【新人导读】接口 0 控制相机，接口 1 传输视频和静态图，接口 2 用于 J15 维护。电脑识别接口后还要协商视频格式。
+ */
+
 #include "tusb.h"
 #include "usb_descriptors.h"
 

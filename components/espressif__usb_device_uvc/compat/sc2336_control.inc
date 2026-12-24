@@ -1,6 +1,9 @@
 /* 仅处理 VC 实体请求。SET 缓冲跨 EP0 的 SETUP 和 DATA 持有，不复用视频帧内存。 */
 #include "camera_iq.h"
 extern uint16_t sc2336_ep0_received(void);
+
+/* 处理电脑对相机终端和图像参数的读写。读请求在 SETUP 阶段准备数据，
+ * 写请求要等 DATA 阶段收齐字节才修改设置。IQ_OK 只表示本阶段已处理。 */
 static int sc2336_entity_request(uint8_t port, uint8_t stage, tusb_control_request_t const *req)
 {
     /* CT_PANTILT_ABSOLUTE 同时承载两个小端有符号 32 位角秒值。 */

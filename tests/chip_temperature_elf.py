@@ -21,7 +21,9 @@ class Thermal(Test):
             pc=self.addr[n]
             self.u.hook_add(UC_HOOK_CODE,self.hook,user_data=n,begin=pc,end=pc)
         self.advance(2)
-        self.u.mem_write(self.addr['esp_app_desc'],(root/'function_ev_sc2336.bin').read_bytes()[32:288])
+        descriptor = (root/'function_ev_sc2336.bin').read_bytes()[32:288]
+        self.expected_version = descriptor[16:48].split(b'\0', 1)[0]
+        self.u.mem_write(self.addr['esp_app_desc'], descriptor)
         self.run('j15_open',self.addr['esp_app_desc'],0)
         self.u.mem_write(self.addr['running_slot'],word(3))
         self.u.mem_write(self.addr['delivered'],b'\1')
@@ -81,7 +83,12 @@ class Thermal(Test):
             p=bytes(self.u.mem_read(data,96))
             assert struct.unpack_from('<II',p,88)==(want,zlib.crc32(p[:92]))
             if op==17:assert struct.unpack_from('<II',p,24)==(0x31525750,1)
-            else:assert p[24:56].rstrip(b'\0') in (b'sc2336-j15-v1.7.3-dental',b'sc2336-j15-v1.7.4-dental',b'sc2336-j15-v1.7.4f60-dental',b'sc2336-j15-v1.7.5-dental',b'sc2336-j15-v1.7.5f60-dental',b'sc2336-j15-v1.7.6-dental',b'sc2336-j15-v1.7.6f60-dental',b'sc2336-j15-v1.7.7-dental',b'sc2336-j15-v1.7.7f60-dental',b'sc2336-j15-v1.7.8-dental',b'sc2336-j15-v1.7.8f60-dental',b'sc2336-j15-v1.7.9-dental',b'sc2336-j15-v1.7.9f60-dental',b'sc2336-j15-v1.8.0-dental',b'sc2336-j15-v1.8.0f60-dental',b'sc2336-j15-v1.8.1-dental',b'sc2336-j15-v1.8.1f60-dental',b'sc2336-j15-v1.8.2-dental',b'sc2336-j15-v1.8.2f60-dental',b'sc2336-j15-v1.8.3-dental',b'sc2336-j15-v1.8.3f60-dental',b'sc2336-j15-v1.8.4-dental',b'sc2336-j15-v1.8.4f60-dental',b'sc2336-j15-v1.8.5-dental',b'sc2336-j15-v1.8.5f60-dental',b'sc2336-j15-v1.8.6-dental',b'sc2336-j15-v1.8.6f60-dental',b'sc2336-j15-v1.8.7-dental',b'sc2336-j15-v1.8.7f60-dental')
+            else:
+                # 操作 1 在偏移 24 返回 32 字节版本字段。核对本版的工频变体和实际载入的 APP，
+                # 防止把另一版的 EP0 应答误当成此次构建的测温结果。操作 17 在同一位置放供电数据。
+                version = p[24:56].rstrip(b'\0')
+                assert version in (b'sc2336-j15-v1.9.15-dental', b'sc2336-j15-v1.9.15f60-dental')
+                assert version == self.expected_version
             if save and op==17:(dest/('temp_'+save+'.bin')).write_bytes(p)
             pre=struct.pack('<5I',0x31554353,op,111,0,0)
             self.u.mem_write(data+1024,(pre+word(zlib.crc32(pre))).ljust(4096,b'\0'))

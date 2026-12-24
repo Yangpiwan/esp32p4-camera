@@ -27,6 +27,9 @@ def pack(output,entries):
     print("PASS",output.name,len(manifest),output.stat().st_size,digest(output.read_bytes()))
 
 def main(out):
+    # 完整 SDK 还需要经核对的主机库和应用镜像。编译用源码包不附带这些文件。
+    if not (root/"CURRENT_VERSION.json").is_file():
+        raise SystemExit("完整 SDK 请在带 CURRENT_VERSION.json 和配套主机库的固定工程中生成。")
     metadata=json.loads((root/"CURRENT_VERSION.json").read_bytes())
     for row in metadata["artifacts"]:
         if digest((root/row["file"]).read_bytes())!=row["sha256"]:raise ValueError(row["file"])
@@ -52,7 +55,10 @@ def main(out):
             # 本地构建树、临时文件不进入交付。两个包只从相同受校验的主机清单取文件。
             if rel.startswith("sdk/windows/") and rel not in native: continue
             full["SC2336_SDK/"+rel]=f
-    for name in ("CMakeLists.txt","CURRENT_VERSION.json","README.md","README_Classic.md","README_Firmware.md",
+    # 交付相对路径的编辑配置和根目录中文导读，避免复制到别处后又跳回旧工程。
+    for guide in root.glob("*.md"):
+        if guide.name not in ("DevLog.md", "Handoff.md"):full["SC2336_SDK/"+guide.name]=guide
+    for name in (".clangd","CMakeLists.txt","CURRENT_VERSION.json","README.md","README_Classic.md","README_Firmware.md",
                  "dependencies.lock","sdkconfig","sdkconfig.defaults","partitions_j15.csv","partitions_factory.csv",
                  "P4-FunctionEV-SC2336.code-workspace"):
         full["SC2336_SDK/"+name]=root/name

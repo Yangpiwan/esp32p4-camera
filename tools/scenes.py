@@ -25,33 +25,57 @@ def freeze_color(acc):
     for e in acc["saturation"]:
         e["value"] = 128
 
+# 左侧每隔 128 像素一个控制点，纵向为 LSC 行号（每格 64 像素）。
+# 表值是 100 × (Gr-Gb)/(Gr+Gb)，有正负，表示增益差，不能直接当作亮度差。
+# 用 ED6325 的纸面分区对照估算。换镜头或光源后，须用平场和牙片重新核对。
+GREEN_PROFILE = (
+    # 行号    x=0   128   256   384   512   640
+    (0,      (6.2,  5.6,  4.2,  2.9,  2.1,  1.4)),
+    (2,      (5.0,  4.2,  3.0,  1.9,  1.3,  1.0)),
+    (4,      (2.7,  2.0,  1.4,  1.1,  0.8,  0.7)),
+    (6,      (0.8,  0.6,  0.4,  0.3,  0.3,  0.2)),
+    (8,      (-1.0, -0.9, -0.8, -0.6, -0.5, -0.4)),
+    (10,     (-3.6, -3.0, -2.2, -1.5, -1.1, -0.8)),
+    (12,     (-5.7, -5.2, -3.9, -2.6, -1.7, -1.1)),
+    (14,     (-7.3, -7.1, -5.5, -3.6, -2.2, -1.3)),
+    (16,     (-8.6, -8.8, -7.7, -5.8, -3.5, -1.8)),
+    (17,     (-9.4, -9.0, -8.6, -7.1, -4.7, -2.5)),
+)
+
+
+def green_ratio(x, y, original):
+    """在相邻行与列间线性插值。到第 12 列时平滑接回原厂标定。"""
+    if x >= 12:
+        return original
+    i = min(y // 2, len(GREEN_PROFILE)-2)
+    y0, top = GREEN_PROFILE[i]
+    y1, bottom = GREEN_PROFILE[i+1]
+    col = min(x // 2, len(top)-1)
+    def sample(j):
+        return (top[j] + (bottom[j] - top[j]) * (y-y0)/(y1-y0)) / 100
+    left = sample(col)
+    right = sample(col+1) if col+1 < len(top) else original
+    return (left+right)/2 if x % 2 else left
+
+
 def balance_green(lsc):
-    """用邻域的双绿相对差校正 220D 边角。保持每点双绿总和、R/B 和中央近中性区域。"""
-    width,height=31,18  # 1920×1080，64 像素间距，含右边界和底边界
-    assert (lsc["img_w"],lsc["img_h"])==(1920,1080)
+    """在 ISP 镜头阴影表平衡两路绿色，保持每点平均增益和全部红蓝增益。"""
+    assert (lsc["img_w"], lsc["img_h"]) == (1920, 1080)
     for node in lsc["table"]:
-        gr,gb=node["calibrations_gr_tbl"],node["calibrations_gb_tbl"]
-        assert len(gr)==len(gb)==width*height
-        ratio=[(a-b)/(a+b) for a,b in zip(gr,gb)]
-        red_row,blue_row=[],[]
-        for i,(a,b) in enumerate(zip(gr,gb)):
-            y,x=divmod(i,width)
-            # 3×3 平滑相对差，避免把孤立的原厂标定误差扩展成固定斑点。
-            local=0
-            for dy,wy in [(-1,1),(0,2),(1,1)]:
-                for dx,wx in [(-1,1),(0,2),(1,1)]:
-                    row=min(height-1,max(0,y+dy))
-                    col=min(width-1,max(0,x+dx))
-                    local+=wx*wy*ratio[row*width+col]/16
-            mean=(a+b)/2
-            # 当两路差小于均值的 1.6% 时保留原表。两侧对称限幅，避免改变平均绿增益。
-            scale=min(1,max(0,(abs(local)-0.008)/0.010))
-            limit=max(0,min(mean*0.125,mean-1.0,2.9-mean))
-            delta=max(-limit,min(limit,mean*4.0*local))
-            shift=scale*(delta-(a-b)/2)
-            red_row.append(a+shift)
-            blue_row.append(b-shift)
-        node.update(calibrations_gr_tbl=red_row,calibrations_gb_tbl=blue_row)
+        gr, gb = node["calibrations_gr_tbl"], node["calibrations_gb_tbl"]
+        assert len(gr) == len(gb) == 31 * 18
+        # 各色温可能共用同一原表，独立建立输出，防止重复修正。
+        red_row, blue_row = gr.copy(), gb.copy()
+        for i, (a, b) in enumerate(zip(gr, gb)):
+            y, x = divmod(i, 31)
+            if x >= 12:
+                continue
+            mean = (a+b)/2
+            limit = max(0, min(mean*0.125, mean-1.0, 2.9-mean))
+            delta = mean * green_ratio(x, y, (a-b)/(a+b))
+            delta = max(-limit, min(limit, delta))
+            red_row[i], blue_row[i] = mean+delta, mean-delta
+        node.update(calibrations_gr_tbl=red_row, calibrations_gb_tbl=blue_row)
 
 
 def render(data, name):
@@ -90,11 +114,12 @@ def render(data, name):
         ae["gain"]["max"]=16
         rows = en["sharpen"]
         assert [row["gain"] for row in rows] == [1,8,12,65]
-        for row,threshold,strong in zip(rows,[68,68,70,72],[36,35,34,32]):
+        # 高增益用零中频回加消除两像素交替。强边阈值 58 保留亮度差 120 的窄线。
+        for row,threshold,strong in zip(rows,[68,68,58,58],[36,35,34,32]):
             noisy=row["gain"]>=12
             kernel=[1,2,1,2,4,2,1,2,1] if noisy else [2,1,2,1,4,1,2,1,2]
             row["param"].update(matrix=kernel,l_thresh=2,h_thresh=threshold,
-                                m_coeff=(1 if noisy else 6)/32,h_coeff=strong/32)
+                                m_coeff=(0 if noisy else 6)/32,h_coeff=strong/32)
     return (json.dumps(payload,indent=2,ensure_ascii=False,allow_nan=False)+"\n").encode()
 
 def main():

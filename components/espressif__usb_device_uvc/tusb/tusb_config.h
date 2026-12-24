@@ -23,6 +23,13 @@
  *
  */
 
+/**
+ * @file  tusb_config.h
+ * @brief 把工程选择的 USB 速度、视频格式和升级通道配置交给 TinyUSB 编译。
+ *
+ * 【新人导读】本机使用高速 USB。512 字节是高速批量端点单个包的上限，一张 JPEG 需要分包传输。
+ */
+
 #ifndef _TUSB_CONFIG_H_
 #define _TUSB_CONFIG_H_
 

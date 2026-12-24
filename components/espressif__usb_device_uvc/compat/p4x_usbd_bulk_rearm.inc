@@ -4,6 +4,7 @@
 extern void p4x_uvc_bus_event_trace(const char *name, unsigned value);
 extern bool p4x_dcd_bulk_rearm(uint8_t rhport, tusb_desc_endpoint_t const *ep, bool reset_toggle);
 
+/* TinyUSB 核心状态必须与硬件一致。硬件未确认停止时保留占用标记。 */
 bool p4x_usbd_bulk_rearm(uint8_t rhport, tusb_desc_endpoint_t const *ep, bool reset_toggle)
 {
   rhport = _usbd_rhport;

@@ -4,12 +4,15 @@ extern void p4x_uvc_session_reset_end(uint_fast8_t ctl_idx, uint32_t token);
 extern bool p4x_usbd_defer_func(void (*function)(void *), void *argument);
 extern bool p4x_usbd_bulk_rearm(uint8_t rhport, tusb_desc_endpoint_t const *ep, bool reset_toggle);
 
+/* USB 任务按队列顺序执行。参数最低位是相机号，其余位是取消编号，用来排除迟到的旧通知。 */
 static void p4x_video_reset_barrier(void *argument)
 {
   const uintptr_t value = (uintptr_t)argument;
   p4x_uvc_session_reset_end(value & 1u, (uint32_t)(value >> 1));
 }
 
+/* 查找批量传输端点并取消旧帧。rearmed 为真只说明硬件已重新就绪，
+ * 还要等队列处理完旧事件才可发新帧。硬件失败或通知无法入队都返回 false。 */
 static bool p4x_video_rearm_bulk(uint8_t rhport, videod_streaming_interface_t *stm,
                                 bool reset_toggle, bool *rearmed)
 {

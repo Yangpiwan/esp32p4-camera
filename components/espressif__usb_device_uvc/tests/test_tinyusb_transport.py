@@ -22,6 +22,22 @@ def function(source, signature):
     return source[start:end]
 
 
+# 取帧测试只模拟静态图请求的状态字段。发帧、失败回收和完成计数由生成的 TinyUSB 代码执行。
+STILL_STATE = r'''
+#include <stdatomic.h>
+typedef struct {
+    uint8_t bHeaderLength;
+    union {
+        uint8_t bmHeaderInfo;
+        struct { unsigned char FrameID:1,EndOfFrame:1,reserved:3,StillImage:1,flags:2; };
+    };
+} tusb_video_payload_header_t;
+static struct {
+    atomic_bool pending;
+    atomic_uint submitted,completed,failed;
+} still;
+'''
+
 PRELUDE = r'''
 #include <stdbool.h>
 #include <stddef.h>
@@ -47,10 +63,10 @@ typedef struct { uint8_t bLength,bDescriptorType,bEndpointAddress;
 #pragma pack(pop)
 typedef struct { uint8_t buf[1023]; } videod_streaming_epbuf_t;
 typedef struct { uint8_t *beg; } videod_interface_t;
-typedef struct { uint8_t bHeaderLength; union { uint8_t bmHeaderInfo; struct { unsigned char FrameID:1,EndOfFrame:1,other:6; }; }; } tusb_video_payload_header_t;
+''' + STILL_STATE + r'''
 static uint8_t desc[] = {0,7,5,0x81,2,0,2,1};
 static videod_interface_t _videod_itf[] = {{desc}};
-static videod_streaming_interface_t _videod_streaming_itf[] = {{{{1}},0,0,2,0,0,0}};
+static videod_streaming_interface_t _videod_streaming_itf[] = {{.desc.ep={1},.state=2}};
 static videod_streaming_epbuf_t _videod_streaming_epbuf[1];
 static bool claim_ok=true,xfer_ok=true;
 static unsigned release_count,failed_count,completed_count;
@@ -68,11 +84,14 @@ MAIN = r'''
 int main(void) {
     uint8_t frame[2000]={0};
     videod_streaming_interface_t *stm=&_videod_streaming_itf[0];
+    atomic_store(&still.pending,true);
     xfer_ok=false;
     CHECK(!tud_video_n_frame_xfer(0,0,frame,sizeof(frame)));
     CHECK(stm->buffer==NULL && stm->bufsize==0 && stm->offset==0 && release_count==1);
+    CHECK(!still.pending && still.submitted==1 && still.failed==1 && still.completed==0);
     xfer_ok=true;
     CHECK(tud_video_n_frame_xfer(0,0,frame,sizeof(frame)));
+    CHECK(!(_videod_streaming_epbuf[0].buf[1]&0x20));
     CHECK(stm->bufsize==2000);
     CHECK(videod_xfer_cb(0,0x81,1,0));
     CHECK(stm->buffer==NULL && stm->bufsize==0 && stm->offset==0);
@@ -87,9 +106,12 @@ int main(void) {
     CHECK(!videod_xfer_cb(0,0x81,XFER_RESULT_SUCCESS,1002));
     CHECK(stm->bufsize==0 && failed_count==3 && completed_count==0);
     xfer_ok=true;
+    atomic_store(&still.pending,true);
     CHECK(tud_video_n_frame_xfer(0,0,frame,100));
+    CHECK(_videod_streaming_epbuf[0].buf[1]&0x20);
     CHECK(videod_xfer_cb(0,0x81,XFER_RESULT_SUCCESS,102));
     CHECK(completed_count==1 && failed_count==3 && stm->bufsize==0);
+    CHECK(!still.pending && still.submitted==2 && still.failed==1 && still.completed==1);
     puts("PASS: real TinyUSB functions recover from initial/requeue rejection and async failure; successful completion counted separately");
     return 0;
 }

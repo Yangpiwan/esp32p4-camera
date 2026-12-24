@@ -1,29 +1,13 @@
-# esp32p4-camera
-内窥镜220D
+# ESP32-P4 · SC2336 220D 相机
 
-> 源码审阅版 · ESP-IDF 5.5.3 · 固件 1.8.7 · SDK 1.6.0。入口 main/main.c。排除二进制、构建缓存、历史副本和托管依赖。当前使用 Hosted。未启用的 EPPP 示例已移除内嵌私钥，启用前需自行配置。原工程文档中部分本地交付链接仅适用于完整包。
+固件源码 **1.9.15**，ESP-IDF 5.5.3。版本选择见 [scene.cmake](tools/scene.cmake)。
 
-# Function EV · SC2336 220D 相机
+## 从上电开始读
 
-**板端 v1.8.7，上位机 SDK 1.6.0，2026-12-21。** 本次只更新上位机开发包，未连接或烧录相机。下述 ED6325 记录来自此前固件验证。日常测试直接打开原版 AMCAP，选 Function EV SC2336 USB Camera，使用 1920×1080 MJPEG 和相机属性。无需启动脚本、额外面板或专用驱动。换电脑时参数保存在相机，应用仍有可能在打开时主动写入自己的值。
+1. [main.c](main/main.c) 给出启动顺序和失败处理。
+2. [camera_board.c](main/camera_board.c) 初始化相机，[camera_service.c](main/camera_service.c) 管理采集。
+3. [camera_uvc.c](main/camera_uvc.c) 把图像送到电脑，[camera_keys.c](main/camera_keys.c) 处理按键。
+4. [camera_iq.c](main/camera_iq.c) 接收画质请求，[camera_isp_controls.inc](main/camera_isp_controls.inc) 应用参数。
+5. [j15_device.c](main/j15_device.c) 管理维护接口，[power_service.c](main/power_service.c) 管理电源监测。
 
-| 用途 | 固定入口 |
-| --- | --- |
-| 最新 P4 应用 | [flash_bin/function_ev_sc2336.bin](flash_bin/function_ev_sc2336.bin) · [镜像说明](flash_bin/README.md) |
-| 上位机二次开发 | [UVC 协议表](sdk/protocol/UVC.md) · [四平台上位机 SDK](sdk/windows/README.md) · [原 .NET 接入](sdk/uvc/README.md) |
-| P4 二次开发 | [板内 C 接口](sdk/p4/README.md) · [开发说明](README_Firmware.md) · [入口](main/main.c) |
-| 复核 | [实板记录](sdk/验证记录.md) · [现场测试](docs/上板验证.md) · [版本和摘要](CURRENT_VERSION.json) |
-
-开机恢复彩色和自动曝光。饱和度 0 只用于临时黑白。板内记住最后一次非零饱和度，无记录时用 128。新开流恢复自动曝光，流中可改手动。[保存范围与复测](sdk/验证记录.md) · [新版 SDK 分页控制](sdk/uvc/PageControls.md)
-
-图像参数由原生 UVC 控制传入 P4。曝光、增益由 SC2336 执行，白平衡与颜色等由 P4 ISP 处理。逆光提供 0～4 档。工频调整 P4 自动曝光策略。切换 50/60 Hz 不需要更换镜像。自动曝光下写非零 UVC 增益会锁定快门并退出自动曝光。写 0 保持自动，需要固定零增益时先切手动曝光。手动快门要先关闭自动曝光，调色温和 RGB 先取消白平衡自动。
-
-缩放、平移、俯仰和每步 1° 的滚动由 P4 在 JPEG 编码前完成。数字取景会降低实收帧率，默认 100% 居中 0° 直通。低照度补偿提亮暗部，自动曝光时还允许延长帧周期。切换自动和手动时清除此开关。固定镜头没有对焦和光圈执行器。黑白和彩色用饱和度 0 和 128 切换。清晰度 52 保留口内标定，0 档偏柔，255 档强化边缘且会放大颗粒。缩放 100 位于中间，向左缩小居中补黑，向右裁切放大。
-
-本机 Windows 系统属性页勾自动后仍保留手动数字。点“应用”和“确定”，重新打开属性页能看到当前读数。[实测及解决方式](sdk/验证记录.md)区分设备、系统事件与窗口显示。新上位机用 LiveControls.Start 接收实时值和自动标志。此库不会被原版 AMCAP 自动加载。
-
-温度、供电、RGB 微调、恢复口内默认和保存状态使用 UVC 扩展单元。原版 AMCAP 不会自动增加温度页。上位机可接入相同的公开接口，自行安排显示。板端视频不叠加温度，保存的 JPEG 不做额外处理。
-
-J15 的视频和维护接口可以共用一根高速数据线。应用升级会停流和重启。首次部署、分区不匹配或故障恢复另走 J19。工程使用 ESP-IDF 5.5.3，VS Code 的默认构建仅编译。不要用整片烧录指令覆盖双槽设备。
-
-固定工程根目录提供 SC2336_SDK.zip 完整工程和 SC2336_Windows.zip 上位机开发包，含四平台示例与库。后者不含 AMCAP 或启动器。历史经典版和早期独立面板保留作参考，不作为当前现场入口。
+这是供代码阅读和二次开发的源码快照。历史文档按各自标明的版本阅读。未上传本机构建缓存、现场记录和托管依赖。依赖版本见 dependencies.lock，工程配置时会重定位本地组件。

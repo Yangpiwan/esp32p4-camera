@@ -1,4 +1,6 @@
 # 从受版本约束的 esp_video 2.5.0 生成唯一的 ISP 任务副本，保留官方库和校验文件。
+# 配置阶段先核对场景和驱动版本，生成增益、伽马查表文件，再把自研控制接入驱动副本。
+# 原库入口只能被替换一次。升级 SDK 时若摘要或替换数量不符，先复核接口与锁的归属。
 idf_build_get_property(iq_cfg ESP_IPA_JSON_CONFIG_FILE_PATH)
 if(NOT CONFIG_CAMERA_SC2336_CUSTOMIZED_IPA_JSON_CONFIGURATION_FILE OR NOT iq_cfg STREQUAL "cfg/active.json")
     message(FATAL_ERROR "This workbench requires SC2336 ECO5 tuning")

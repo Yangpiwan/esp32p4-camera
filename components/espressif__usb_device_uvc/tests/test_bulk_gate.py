@@ -1,4 +1,5 @@
 """执行真实reset token与提交准入：barrier插入两次检查之间也不得用旧epoch提交。"""
+# 把流重置安排在检查与提交之间，确认上一次预览的帧不会混入新流。
 from pathlib import Path
 import argparse
 import subprocess
@@ -10,6 +11,7 @@ PRELUDE=r'''
 #include <stdbool.h>
 #include <stdio.h>
 #define UVC_CAM_NUM 1
+static void sc2336_vc_preview(bool frame){(void)frame;}
 #define portMAX_DELAY 0
 #define atomic_load(p) (*(p))
 #define atomic_store(p,v) (*(p)=(v))

@@ -1,9 +1,32 @@
-/* Windows 从 BOS 请求 MS OS 2.0 描述符。接口 0、1 仍为同一个摄像头。 */
-enum { J15_MS_CODE=0x21 };
+/**
+ * @file  j15_msos.inc
+ * @brief 让 Windows 识别相机与维护接口。
+ *
+ * 【新人导读】接口 0 和 1 负责视频及拍照。接口 2 负责维护，查询按键状态不会触发快门。
+ */
+/* Windows 枚举 J15 时通过 BOS 查询各功能。摄像头占用接口 0、1，升级使用接口 2。 */
+enum {
+    J15_MS_CODE = 0x21,
+    J15_MS_UVC_LEN = 8 + 84,
+    J15_MS_UPDATE_LEN = 8 + 20 + 132,
+    J15_MS_CONFIG_LEN = 8 + J15_MS_UVC_LEN + J15_MS_UPDATE_LEN,
+    J15_MS_SET_LEN = 10 + J15_MS_CONFIG_LEN,
+};
 const uint8_t j15_msos[] = {
-    10,0, 0,0, 0,0,3,6, 178,0,
-    8,0, 1,0, 0,0, 168,0,
-    8,0, 2,0, ITF_NUM_UPDATE,0, 160,0,
+    10,0, 0,0, 0,0,3,6, U16_TO_U8S_LE(J15_MS_SET_LEN),
+    8,0, 1,0, 0,0, U16_TO_U8S_LE(J15_MS_CONFIG_LEN),
+
+    /* IAD 首接口 0 向 Windows 声明方法 2 的拍照引脚。属性名含 UTF-16LE 终止符。 */
+    8,0, 2,0, ITF_NUM_VIDEO_CONTROL,0, U16_TO_U8S_LE(J15_MS_UVC_LEN),
+    84,0, 4,0, 4,0, 70,0,
+    'U',0, 'V',0, 'C',0, '-',0, 'E',0, 'n',0, 'a',0, 'b',0, 'l',0, 'e',0,
+    'D',0, 'e',0, 'p',0, 'e',0, 'n',0, 'd',0, 'e',0, 'n',0, 't',0,
+    'S',0, 't',0, 'i',0, 'l',0, 'l',0, 'P',0, 'i',0, 'n',0,
+    'C',0, 'a',0, 'p',0, 't',0, 'u',0, 'r',0, 'e',0, 0,0,
+    4,0, 1,0,0,0,  /* UVC-EnableDependentStillPinCapture，REG_DWORD 值为 1。 */
+
+    /* 仅接口 2 绑定原 WinUSB 兼容 ID 和升级工具识别的 GUID。 */
+    8,0, 2,0, ITF_NUM_UPDATE,0, U16_TO_U8S_LE(J15_MS_UPDATE_LEN),
     20,0, 3,0, 'W','I','N','U','S','B',0,0, 0,0,0,0,0,0,0,0,
     132,0, 4,0, 7,0, 42,0,
     'D',0, 'e',0, 'v',0, 'i',0, 'c',0, 'e',0, 'I',0, 'n',0, 't',0, 'e',0, 'r',0, 'f',0, 'a',0, 'c',0, 'e',0, 'G',0, 'U',0, 'I',0, 'D',0, 's',0, 0,0,
@@ -14,7 +37,7 @@ const uint8_t j15_bos[] = {
     TUD_BOS_DESCRIPTOR(33, 1),
     TUD_BOS_MS_OS_20_DESCRIPTOR(sizeof(j15_msos), J15_MS_CODE)
 };
-_Static_assert(sizeof(j15_msos)==178 && sizeof(j15_bos)==33, "MS OS 2.0");
+_Static_assert(sizeof(j15_msos)==J15_MS_SET_LEN && sizeof(j15_bos)==33, "MS OS 2.0");
 /* 系统查询能力时返回常驻描述符。 */
 const uint8_t *tud_descriptor_bos_cb(void) { return j15_bos; }
 /* Windows 查询描述符、预览状态、RGB 和电源使用 EP0。固件数据只走原批量端点。 */
@@ -24,18 +47,28 @@ bool tud_vendor_control_xfer_cb(uint8_t port,uint8_t stage,const tusb_control_re
     extern bool j15_preview_query(uint8_t op,uint32_t at,uint8_t *buf);
     extern bool j15_sdk_query(uint8_t op, uint32_t at, uint8_t *buf);
     extern const uint8_t *camera_sdk_chunk(uint16_t ticket, uint16_t index, uint16_t length);
+    extern const uint8_t *camera_keys_chunk(uint16_t ticket, uint16_t index, uint16_t length);
     extern uint16_t sc2336_ep0_received(void);
     static uint8_t data[96];
     /* SC2336 SDK 控制面板只走接口 2 的设备请求，视频仍归原版 AMCAP。 */
-    if (req->bmRequestType==0xc0 && req->bRequest==0x65 && req->wLength && req->wLength<=4096) {
+    if (req->bmRequestType==0xc0 && (req->bRequest==0x65 || req->bRequest==0x67) && req->wLength && req->wLength<=4096) {
         if (stage!=CONTROL_STAGE_SETUP) return true;
-        const uint8_t *part=camera_sdk_chunk(req->wIndex,req->wValue,req->wLength);
+        const uint8_t *part=req->bRequest==0x67 ?
+            camera_keys_chunk(req->wIndex,req->wValue,req->wLength) :
+            camera_sdk_chunk(req->wIndex,req->wValue,req->wLength);
         return part && tud_control_xfer(port,req,(void *)part,req->wLength);
     }
-    if (req->bmRequestType==0xc0 && (req->bRequest==0x62 || req->bRequest==0x64) &&
+    if (req->bmRequestType==0xc0 && (req->bRequest==0x62 || req->bRequest==0x64 || req->bRequest==0x66) &&
         req->wLength==sizeof(data) && !req->wIndex) {
         if (stage!=CONTROL_STAGE_SETUP) return true;
         return j15_sdk_query(req->bRequest-0x50,req->wValue,data) && tud_control_xfer(port,req,data,sizeof(data));
+    }
+    /* 只有收到完整 OUT 数据才确认已存盘或触发软件试拍。 */
+    if (req->bmRequestType==0x40 && !req->wValue && !req->wIndex &&
+        ((req->bRequest==0x68 && req->wLength==12) || ((req->bRequest==0x69 || req->bRequest==0x6a) && req->wLength==8))) {
+        if (stage==CONTROL_STAGE_SETUP) return tud_control_xfer(port,req,data,req->wLength);
+        return stage!=CONTROL_STAGE_DATA || (sc2336_ep0_received()==req->wLength &&
+               j15_sdk_query(req->bRequest-0x50,0,data));
     }
     if (req->bmRequestType==0x40 && req->bRequest==0x63 && req->wLength==17 && !req->wValue && !req->wIndex) {
         if (stage==CONTROL_STAGE_SETUP) return tud_control_xfer(port,req,data,17);

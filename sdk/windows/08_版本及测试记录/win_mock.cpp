@@ -1,3 +1,4 @@
+// 用内存中的 DirectShow 模拟源检查 Windows 控制请求和错误返回，不访问相机。
 // Offline only. No real moniker access. Mock DirectShow filter for win_transport.cpp.
 #include "win_transport.cpp"
 #include <stdio.h>

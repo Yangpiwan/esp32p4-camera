@@ -6,7 +6,7 @@ import importlib.util
 import subprocess
 import tempfile
 
-from test_tinyusb_transport import function
+from test_tinyusb_transport import function, STILL_STATE
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = ROOT.parents[1]
@@ -63,8 +63,7 @@ typedef struct { uint8_t bLength,bDescriptorType,bEndpointAddress;
   struct { unsigned char xfer:2,reserved:6; } bmAttributes;
   uint16_t wMaxPacketSize; uint8_t bInterval; } tusb_desc_endpoint_t;
 #pragma pack(pop)
-typedef struct { uint8_t bHeaderLength; union { uint8_t bmHeaderInfo;
-  struct { unsigned char FrameID:1,EndOfFrame:1,other:6; }; }; } tusb_video_payload_header_t;
+''' + STILL_STATE + r'''
 typedef struct { uint8_t *buf; unsigned length,offset; } tud_video_payload_request_t;
 static void tud_video_prepare_payload_cb(unsigned c,unsigned s,tud_video_payload_request_t *p) { (void)c;(void)s;(void)p; }
 typedef struct { uint8_t bFormatIndex,bFrameIndex;
@@ -109,6 +108,7 @@ static uint8_t _desc_ep_addr(const uint8_t *p) { return p[2]; }
 static uint16_t tu_edpt_packet_size(const tusb_desc_endpoint_t *ep) { return ep->wMaxPacketSize & 0x7ff; }
 static bool usbd_edpt_claim(unsigned r,unsigned e) { (void)r;(void)e;return claim_ok; }
 static bool usbd_edpt_release(unsigned r,unsigned e) { (void)r;(void)e;++release_count;return true; }
+static bool expected_still;
 static bool usbd_edpt_xfer(unsigned r,unsigned e,uint8_t *buf,uint16_t len,bool isr) {
   (void)r;(void)e;(void)isr;
   if (!xfer_ok) return false;
@@ -116,6 +116,8 @@ static bool usbd_edpt_xfer(unsigned r,unsigned e,uint8_t *buf,uint16_t len,bool 
   pending=true; pending_length=len;
   if (!len) { ++zlp_transfers; return true; }
   if (len<2 || buf[0]!=2 || !(buf[1]&0x80) || eof_seen) return false;
+  /* 静态图标记必须完整覆盖这一帧，不能泄漏到随后的预览帧。 */
+  if (((buf[1] & 0x20) != 0) != expected_still) return false;
   if (!header_count) frame_id=buf[1]&1;
   if ((buf[1]&1)!=frame_id) return false;
   ++header_count; ++data_transfers;
@@ -209,6 +211,11 @@ int main(void) {
   stm->max_payload_transfer_size=param.dwMaxPayloadTransferSize;
   _videod_streaming_epbuf[0].buf[0]=2;_videod_streaming_epbuf[0].buf[1]=0x80;
   _videod_streaming_epbuf[0].guard=0x123456789abcdef0ULL;
+  expected_still=true;
+  atomic_store(&still.pending,true);
+  CHECK(run_frame(225280,0)==0);
+  CHECK(!still.pending && still.submitted==1 && still.failed==0 && still.completed==1);
+  expected_still=false;
   const unsigned lengths[]={1,509,510,511,1021,1022,1023,1532,2044,2554,8193,
     16381,16382,16383,16384,16892,32764,65535,65536,65537,225280};
   for(unsigned round=0;round<20;++round) {

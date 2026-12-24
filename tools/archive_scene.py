@@ -27,7 +27,9 @@ def main(name, output):
     elf=app.with_suffix(".elf")
     blob=app.read_bytes()
     version=blob[48:80].split(b"\0")[0].decode()
-    if version!=("sc2336-j15-v1.8.7f60-" if sixty else "sc2336-j15-v1.8.7-")+name or ("iq_"+name).encode()+b"\0" not in blob:
+    # 和 tools/scene.cmake 的两个出厂工频版本逐一对应。用输入配置选预期版本，避免错配的 BIN 进入归档。
+    expected = ("sc2336-j15-v1.9.15f60-" if sixty else "sc2336-j15-v1.9.15-") + name
+    if version != expected or ("iq_"+name).encode()+b"\0" not in blob:
         raise ValueError("Unexpected scene ID or NVS key")
     if hashlib.sha256(elf.read_bytes()).digest()!=blob[176:208]:
         raise ValueError("Wrong ELF")

@@ -1,3 +1,4 @@
+# 在 Windows 下生成 Qt 演示程序。运行时加载同架构的相机动态库。
 cmake_minimum_required(VERSION 3.16)
 project(Sc2336Qt LANGUAGES CXX)
 if(NOT WIN32)

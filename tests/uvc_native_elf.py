@@ -1,4 +1,5 @@
 """在配套 P4 ELF 中跑 UVC。模拟端点、IPA 重建和遥测输入，错误必须传回主机。"""
+# 从当前镜像版本选择对应的控制范围，再核对主机写入后读回的数值和错误响应。
 from pathlib import Path
 import runpy
 import struct
@@ -53,7 +54,7 @@ def pair(x,y):
 # 启动时成功分配的资源；模拟器不执行 DMA，也不把控制回读当作画面已经变换。
 def test_terminal():
     zoom,pan_tilt,roll,priority=11,13,15,3
-    extended=lut["scene"].startswith("sc2336-j15-v1.8.")
+    extended=rev >= (1,8,0)  # 1.9.x 仍沿用 1.8 引入的缩小和负角度范围。
     zoom_min,roll_min,roll_step=(0,-180,1 if live else 90) if extended else (100,0,180)
     zoom_levels=range(zoom_min,201,25)
     roll_levels=range(roll_min,181,roll_step)

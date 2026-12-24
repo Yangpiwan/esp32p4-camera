@@ -1,3 +1,9 @@
+/**
+ * @file  usb_descriptors.h
+ * @brief 描述主机枚举时可见的视频与静态图能力。
+ *
+ * 【新人导读】SC2336 的静态图复用视频端点，电脑依据帧头的 STI 标记分出照片。
+ */
 /*
  * The MIT License (MIT)
  *
@@ -140,6 +146,11 @@ enum {
 #define SC2336_PU_LEN 12
 #define SC2336_PU_DESCRIPTOR \
     SC2336_PU_LEN, 0x24, 0x05, 3, UVC_ENTITY_CAP_INPUT_TERMINAL, 0, 0, 2, 0x7f, 0x17, 0, 0
+/* 静态图沿用视频端点和唯一的 1920×1080 尺寸，末字节 0 表示没有可选压缩档。 */
+#define SC2336_STILL_FRAME_LEN 10
+#define SC2336_STILL_FRAME_DESCRIPTOR(_epin, _width, _height) \
+    SC2336_STILL_FRAME_LEN, TUSB_DESC_CS_INTERFACE, VIDEO_CS_ITF_VS_STILL_IMAGE_FRAME, \
+    _epin, 1, U16_TO_U8S_LE(_width), U16_TO_U8S_LE(_height), 0
 #define TUD_VIDEO_CAPTURE_DESC_MJPEG_BULK_LEN (\
     SC2336_VC_STATUS_DESC_LEN + \
     SC2336_PU_LEN + SC2336_XU_LEN\
@@ -155,6 +166,7 @@ enum {
     + TUD_VIDEO_DESC_CS_VS_FMT_MJPEG_LEN\
     + TUD_VIDEO_DESC_CS_VS_FRM_MJPEG_CONT_LEN\
     + TUD_VIDEO_DESC_CS_VS_COLOR_MATCHING_LEN\
+    + SC2336_STILL_FRAME_LEN\
     + 7/* Endpoint */\
   )
 
@@ -426,14 +438,15 @@ enum {
       SC2336_VC_STATUS_DESCRIPTOR, \
   /* Video stream alt. 0 */ \
   TUD_VIDEO_DESC_STD_VS(_itf + 1, 0, 1, _stridx), \
-    /* Video stream header for without still image capture */ \
+    /* Method 2 使用同一个 Bulk IN 端点。实体快门向主机上报拍照请求。 */ \
     TUD_VIDEO_DESC_CS_VS_INPUT( /*bNumFormats*/1, \
         /*wTotalLength - bLength */\
         TUD_VIDEO_DESC_CS_VS_FMT_MJPEG_LEN\
         + TUD_VIDEO_DESC_CS_VS_FRM_MJPEG_CONT_LEN\
-        + TUD_VIDEO_DESC_CS_VS_COLOR_MATCHING_LEN,\
+        + TUD_VIDEO_DESC_CS_VS_COLOR_MATCHING_LEN\
+        + SC2336_STILL_FRAME_LEN,\
         _epin, /*bmInfo*/0, /*bTerminalLink*/UVC_ENTITY_CAP_OUTPUT_TERMINAL, \
-        /*bStillCaptureMethod*/0, /*bTriggerSupport*/0, /*bTriggerUsage*/0, \
+        /*bStillCaptureMethod*/2, /*bTriggerSupport*/1, /*bTriggerUsage*/0, \
         /*bmaControls(1)*/0), \
       /* Video stream format */ \
       TUD_VIDEO_DESC_CS_VS_FMT_MJPEG(/*bFormatIndex*/1, /*bNumFrameDescriptors*/1, \
@@ -444,6 +457,7 @@ enum {
             _width * _height * 16 / 8, \
             (10000000/_fps), (10000000/_fps), (10000000/_fps), (10000000/_fps)), \
         TUD_VIDEO_DESC_CS_VS_COLOR_MATCHING(VIDEO_COLOR_PRIMARIES_BT709, VIDEO_COLOR_XFER_CH_BT709, VIDEO_COLOR_COEF_SMPTE170M), \
+        SC2336_STILL_FRAME_DESCRIPTOR(_epin, _width, _height), \
         /* EP */ \
         TUD_VIDEO_DESC_EP_BULK(_epin, _epsize, 1)
 

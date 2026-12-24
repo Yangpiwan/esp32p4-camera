@@ -1,3 +1,9 @@
+/**
+ * @file  usb_device_uvc.c
+ * @brief 组织 USB 视频传输与状态上报。
+ *
+ * 【新人导读】USB 任务轮询通知，视频任务传送完整的 JPEG。按键只发事件，不持有视频缓冲。
+ */
 /*
  * SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
  *
@@ -46,12 +52,12 @@ typedef struct {
     uvc_device_config_t user_config[UVC_CAM_NUM];
     TaskHandle_t uvc_task_hdl[UVC_CAM_NUM];
     TaskHandle_t tusb_task_hdl;
-    atomic_uint interval_100ns[UVC_CAM_NUM];
-    atomic_uint session_epoch[UVC_CAM_NUM];
-    atomic_uint committed_frame_index[UVC_CAM_NUM];
+    atomic_uint interval_100ns[UVC_CAM_NUM]; /* 帧间隔以 100 纳秒计。 */
+    atomic_uint session_epoch[UVC_CAM_NUM]; /* 会话号变化时丢弃上次传输的通知。 */
+    atomic_uint committed_frame_index[UVC_CAM_NUM]; /* 主机选择的规格编号从 1 开始，0 表示尚未选定。 */
     atomic_bool suspended;
     atomic_bool reset_pending[UVC_CAM_NUM];
-    uint32_t reset_token[UVC_CAM_NUM]; /* input_lock保护；旧barrier不得放开新的取消。 */
+    uint32_t reset_token[UVC_CAM_NUM]; /* 每轮取消的编号。仅最新一轮的结束通知能恢复发送。 */
     atomic_uint session_resets[UVC_CAM_NUM];
     bool input_active[UVC_CAM_NUM]; /* 仅在input_lock中读写，保护start/stop回调交错。 */
     SemaphoreHandle_t input_lock;
@@ -60,9 +66,9 @@ typedef struct {
 
 static uvc_device_t s_uvc_device;
 
-static void usb_phy_init(void)
+/* 申请板内 USB 物理接口。失败时原样向上返回，避免误报 UVC_READY。 */
+static esp_err_t usb_phy_init(void)
 {
-    // Configure USB PHY
     usb_phy_config_t phy_conf = {
         .controller = USB_PHY_CTRL_OTG,
         .otg_mode = USB_OTG_MODE_DEVICE,
@@ -71,9 +77,10 @@ static void usb_phy_init(void)
         .otg_speed = USB_PHY_SPEED_HIGH,
 #endif
     };
-    usb_new_phy(&phy_conf, &s_uvc_device.phy_hdl);
+    return usb_new_phy(&phy_conf, &s_uvc_device.phy_hdl);
 }
 
+/* 同一任务处理主机命令和板端通知，避免按键任务直接操作 USB 端点。 */
 static void tusb_device_task(void *arg)
 {
     while (1) {
@@ -90,14 +97,16 @@ static void tusb_device_task(void *arg)
     vTaskDelete(NULL);
 }
 
+/* 电脑已选中 USB 配置。是否取视频，还要看后续的格式协商。 */
 void tud_mount_cb(void)
 {
     ESP_LOGI(TAG, "Mount");
 }
 
-// Invoked when device is unmounted
 extern void j15_detached(void);
 extern void j15_frame_sent(void);
+
+/* 断开时通知同一 USB 接口上的 J15 维护服务。 */
 void tud_umount_cb(void)
 {
     j15_detached();
@@ -124,7 +133,7 @@ void p4x_uvc_bus_event_trace(const char *name, unsigned value)
              (unsigned)tud_mounted(), (unsigned)atomic_load(&s_uvc_device.suspended));
 }
 
-/* 根据当前USB状态开停producer；alt1复用旧COMMIT时仍会恢复，回调在互斥锁内串行。 */
+/* 对照总线状态与主机选好的规格，按需调用开流或停流回调。恢复旧规格也能开流。 */
 static esp_err_t uvc_sync_input(unsigned index)
 {
     xSemaphoreTake(s_uvc_device.input_lock, portMAX_DELAY);
@@ -152,9 +161,11 @@ static esp_err_t uvc_sync_input(unsigned index)
     return error;
 }
 
+/* 主机挂起时清除预览快门通知，并暂停获取新帧。 */
 void tud_suspend_cb(bool remote_wakeup_en)
 {
     (void)remote_wakeup_en;
+    sc2336_vc_preview(false);
     /* 暂停取新帧，但TinyUSB仍可能持有旧transport，视频任务不得清busy或覆盖。 */
     atomic_store(&s_uvc_device.suspended, true);
     for (unsigned index = 0; index < UVC_CAM_NUM; ++index) uvc_sync_input(index);
@@ -187,6 +198,7 @@ void tud_resume_cb(void)
 uint32_t p4x_uvc_session_reset_begin(uint_fast8_t ctl_idx)
 {
     if (ctl_idx >= UVC_CAM_NUM) return 0;
+    if (ctl_idx == 0) sc2336_vc_preview(false);
     xSemaphoreTake(s_uvc_device.input_lock, portMAX_DELAY);
     uint32_t token = (s_uvc_device.reset_token[ctl_idx] + 1u) & 0x7fffffffu;
     if (!token) token = 1;
@@ -216,7 +228,7 @@ static bool p4x_uvc_frame_allowed_locked(unsigned index, unsigned seen_epoch)
            seen_epoch == atomic_load(&s_uvc_device.session_epoch[index]) && tud_video_n_streaming(index, 0);
 }
 
-/* 只在此任务拷贝transport；成功提交后直到完成/失败通知才复用。 */
+/* 按协商帧率取图。发出后，只有传输结束或旧会话取消完成，才能覆盖发送区。 */
 static void video_task(void *arg)
 {
     const unsigned index = (unsigned)(uintptr_t)arg;
@@ -266,22 +278,23 @@ static void video_task(void *arg)
         if (uvc_stream_clock_due(&clock, now_us)) {
             xSemaphoreTake(s_uvc_device.input_lock, portMAX_DELAY);
             if (p4x_uvc_frame_allowed_locked(index, seen_epoch)) {
-            uvc_fb_t *pic = config->fb_get_cb(config->cb_ctx);
-            if (!pic || !pic->buf || pic->len == 0) {
-                ++empty_frames;
-                if (pic) config->fb_return_cb(pic, config->cb_ctx);
-                uvc_stream_clock_skip(&clock, now_us);
-            } else if (pic->len > config->uvc_buffer_size) {
-                ++oversize_frames;
-                config->fb_return_cb(pic, config->cb_ctx);
-                uvc_stream_clock_skip(&clock, now_us);
-            } else {
-                const size_t frame_len = pic->len;
-                memcpy(config->uvc_buffer, pic->buf, frame_len);
-                config->fb_return_cb(pic, config->cb_ctx);
-                const bool accepted = tud_video_n_frame_xfer(index, 0, config->uvc_buffer, frame_len);
-                uvc_stream_clock_submit(&clock, now_us, accepted);
-            }
+                uvc_fb_t *pic = config->fb_get_cb(config->cb_ctx);
+                if (!pic || !pic->buf || pic->len == 0) {
+                    ++empty_frames;
+                    if (pic) config->fb_return_cb(pic, config->cb_ctx);
+                    uvc_stream_clock_skip(&clock, now_us);
+                } else if (pic->len > config->uvc_buffer_size) {
+                    ++oversize_frames;
+                    config->fb_return_cb(pic, config->cb_ctx);
+                    uvc_stream_clock_skip(&clock, now_us);
+                } else {
+                    const size_t frame_len = pic->len;
+                    /* 只复制有效的 JPEG 字节。归还取帧区后，USB 独占另一块发送区。 */
+                    memcpy(config->uvc_buffer, pic->buf, frame_len);
+                    config->fb_return_cb(pic, config->cb_ctx);
+                    const bool accepted = tud_video_n_frame_xfer(index, 0, config->uvc_buffer, frame_len);
+                    uvc_stream_clock_submit(&clock, now_us, accepted);
+                }
             }
             xSemaphoreGive(s_uvc_device.input_lock);
         }
@@ -306,10 +319,14 @@ static void video_task(void *arg)
     vTaskDelete(NULL);
 }
 
-/* TinyUSB任务上下文：这里只发事件，视频任务独占缓冲状态与诊断计数。 */
+/* 一帧传输结束，更新预览和 J15 计数，并请视频任务回收发送区。无法据此判断电脑是否保存。 */
 void tud_video_frame_xfer_complete_cb(uint_fast8_t ctl_idx, uint_fast8_t stm_idx)
 {
-    if (ctl_idx == 0) j15_frame_sent();
+    if (ctl_idx == 0) {
+        if (!atomic_load(&s_uvc_device.suspended) && !atomic_load(&s_uvc_device.reset_pending[0]))
+            sc2336_vc_preview(true);
+        j15_frame_sent();
+    }
     (void)stm_idx;
     if (ctl_idx < UVC_CAM_NUM && s_uvc_device.uvc_task_hdl[ctl_idx]) {
         xTaskNotify(s_uvc_device.uvc_task_hdl[ctl_idx], UVC_TX_DONE_EVENT, eSetBits);
@@ -325,6 +342,7 @@ void tud_video_frame_xfer_failed_cb(uint_fast8_t ctl_idx, uint_fast8_t stm_idx)
     }
 }
 
+/* 主机正式选定规格。回调成功才更新会话号，失败向主机报告参数不可用。 */
 int tud_video_commit_cb(uint_fast8_t ctl_idx, uint_fast8_t stm_idx,
                         video_probe_and_commit_control_t const *parameters)
 {
@@ -360,6 +378,7 @@ int tud_video_commit_cb(uint_fast8_t ctl_idx, uint_fast8_t stm_idx,
 }
 #endif
 
+/* 复制配置和回调地址，发送区仍由调用方提供，整个服务期间必须有效。 */
 esp_err_t uvc_device_config(int index, uvc_device_config_t *config)
 {
     ESP_RETURN_ON_FALSE(index >= 0 && index < UVC_CAM_NUM, ESP_ERR_INVALID_ARG, TAG, "index is invalid");
@@ -377,6 +396,7 @@ esp_err_t uvc_device_config(int index, uvc_device_config_t *config)
     return ESP_OK;
 }
 
+/* 在 CPU0 初始化 USB 并创建服务任务。成功仅表明板端就绪，电脑尚需枚举并请求视频。 */
 esp_err_t uvc_device_init(void)
 {
     ESP_RETURN_ON_FALSE(xPortGetCoreID() == 0, ESP_ERR_INVALID_STATE, TAG, "P4 USB must initialize on CPU0");
@@ -411,16 +431,22 @@ esp_err_t uvc_device_init(void)
         s_uvc_device.event_group = NULL;
         return ESP_ERR_NO_MEM;
     }
-    // init device stack on configured roothub port
-    usb_phy_init();
-    bool usb_init = tusb_init();
-    if (!usb_init) {
+    /* 先取得硬件，再启动协议栈。此时尚未创建任务，出错只清理已取得的资源。 */
+    esp_err_t result = usb_phy_init();
+    if (result != ESP_OK) {
+        ESP_LOGE(TAG, "USB PHY init failed rc=%d", (int)result);
+    } else if (!tusb_init()) {
         ESP_LOGE(TAG, "USB Device Stack Init Fail");
+        usb_del_phy(s_uvc_device.phy_hdl);
+        result = ESP_FAIL;
+    }
+    if (result != ESP_OK) {
+        s_uvc_device.phy_hdl = NULL;
         vEventGroupDelete(s_uvc_device.event_group);
         s_uvc_device.event_group = NULL;
         vSemaphoreDelete(s_uvc_device.input_lock);
         s_uvc_device.input_lock = NULL;
-        return ESP_FAIL;
+        return result;
     }
 
     BaseType_t core_id = (CONFIG_UVC_TINYUSB_TASK_CORE < 0) ? tskNO_AFFINITY : CONFIG_UVC_TINYUSB_TASK_CORE;
@@ -449,6 +475,7 @@ esp_err_t uvc_device_init(void)
     return ESP_OK;
 }
 
+/* 整个 USB 服务退出或创建任务失败时使用。AMCAP 结束预览只停流，无需拆除服务。 */
 esp_err_t uvc_device_deinit(void)
 {
     ESP_RETURN_ON_FALSE(s_uvc_device.uvc_init[0], ESP_ERR_INVALID_STATE, TAG, "uvc device 0 not init");
@@ -488,11 +515,11 @@ esp_err_t uvc_device_deinit(void)
         s_uvc_device.input_active[index] = false;
     }
 
-    // Clean up event group
+    /* 退出通知只在任务之间传递，现在可释放事件组。 */
     vEventGroupDelete(s_uvc_device.event_group);
     s_uvc_device.event_group = NULL;
 
-    // Teardown USB stack
+    /* 先关闭协议栈，最后归还硬件。 */
     tusb_teardown();
     if (s_uvc_device.phy_hdl) {
         usb_del_phy(s_uvc_device.phy_hdl);
@@ -501,7 +528,7 @@ esp_err_t uvc_device_deinit(void)
 
     vSemaphoreDelete(s_uvc_device.input_lock);
     s_uvc_device.input_lock = NULL;
-    // Reset initialization flags
+    /* 下次启动需重新登记回调。 */
     memset(s_uvc_device.uvc_init, 0, sizeof(s_uvc_device.uvc_init));
 
     ESP_LOGI(TAG, "UVC Device Deinit");

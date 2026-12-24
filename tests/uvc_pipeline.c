@@ -1,3 +1,4 @@
+// 测试替身记录参数和返回状态，使控制请求能沿生产代码进入 ISP。运行结果只能说明模拟输入下的行为。
 /* 离线回归。使用真实 IDF 的类型、生成的 ECO5 配置、板端 EP0 处理与 ISP 映射。
  * 只替代硬件传输、设备读写、锁和 AGC 状态接口。单线程，不模拟真实时序。 */
 #include "pipeline_types.h"
@@ -28,6 +29,7 @@ bool profile_begin_edit(void) {return true;}
 void profile_end_edit(bool ok) {(void)ok;}
 static int colors[4],gain,rows=560,agc=1;
 static bool fail_write,fail_agc,fail_read;
+static bool fail_sharp_once;
 static esp_video_isp_sharpen_t edges;
 static esp_video_isp_bf_t bayer;
 static esp_video_isp_wb_t wb;
@@ -58,6 +60,7 @@ static int mock_ioctl(int fd,uint32_t cmd,struct v4l2_ext_controls *group)
     } else if (c->id==V4L2_CID_USER_ESP_ISP_BF && c->size==sizeof(bayer)) {
         if (wr) memcpy(&bayer,c->p_u8,sizeof(bayer)); else memcpy(c->p_u8,&bayer,sizeof(bayer));
     } else if (c->id==V4L2_CID_USER_ESP_ISP_SHARPEN && c->size==sizeof(edges)) {
+        if (wr && fail_sharp_once) {fail_sharp_once=false; return -1;}
         if (wr) memcpy(&edges,c->p_u8,sizeof(edges)); else memcpy(c->p_u8,&edges,sizeof(edges));
     } else if (c->id==V4L2_CID_USER_ESP_ISP_WB && c->size==sizeof(wb)) {
         if (wr) memcpy(&wb,c->p_u8,sizeof(wb)); else memcpy(c->p_u8,&wb,sizeof(wb));
@@ -180,7 +183,11 @@ int main(void)
     CHECK(!PUT(IQ_SHARP,0) && bayer.enable && bayer.level==20 && edges.h_coeff==0);
     CHECK(!PUT(IQ_SHARP,26) && bayer.level==(20+cfg->adn->bf_table[0].bf.level+1)/2);
     CHECK(!PUT(IQ_SHARP,52) && bayer.level==cfg->adn->bf_table[0].bf.level);
-    CHECK(!PUT(IQ_SHARP,255) && edges.m_coeff==60.0f/32 && edges.h_thresh==13 && edges.l_thresh==10);
+    CHECK(!PUT(IQ_SHARP,255) && edges.h_coeff==96.0f/32 && edges.m_coeff==48.0f/32 &&
+          edges.h_thresh==24 && edges.l_thresh==9);
+    CHECK(!PUT(IQ_SHARP,128) && edges.m_coeff==22.0f/32 && edges.l_thresh==9);
+    CHECK(!PUT(IQ_SHARP,192) && edges.m_coeff==35.0f/32 && edges.l_thresh==9);
+    CHECK(colors[0]==0 && colors[1]==center && colors[2]==128 && GET(IQ_GAMMA,0x81,100));
     CHECK(!PUT(IQ_SHARP,52) && edges.h_thresh==68 && edges.m_coeff==6.0f/32);
     CHECK(PUT(IQ_AE,2)==IQ_RANGE && PUT(IQ_WB,5001)==IQ_RANGE);
     CHECK(transfer(IQ_LIGHT,1,50,1)==IQ_BAD_REQUEST && colors[0]==0);
@@ -205,7 +212,7 @@ int main(void)
             CHECK(!PUT(id,p) && GET(id,0x81,p));
             if (id<3) save(id,p,colors[id],0);
             if (id==IQ_SHARP) {
-                CHECK((int)(edges.h_coeff*32)==iq_adjust((int)(high_coeff*32),p,52) && edges.m_coeff>=0 && edges.m_coeff<=255.0f/32);
+                CHECK((int)(edges.h_coeff*32)==(p<=52 ? (36*p+26)/52 : 36+(60*(p-52)+101)/203) && edges.m_coeff>=0 && edges.m_coeff<=48.0f/32);
                 save(id,p,(int)(edges.h_coeff*32),(int)(edges.m_coeff*32));
             }
             if (id==IQ_WB) save(id,p,(int)(wb.red_gain*10000),(int)(wb.blue_gain*10000));
@@ -238,11 +245,38 @@ int main(void)
         raw.contrast=cfg->aen->con_table[j].contrast;
         raw.saturation=cfg->acc->sat_table[j%2].saturation;
         raw.sharpen=cfg->aen->sharpen_table[j].sharpen;
+        /* 先按 UVC 设置，再由 IPA 切换增益档。直接写入和异步重配必须选中同一组参数。 */
+        CHECK(!PUT(IQ_SHARP,255));
+        esp_ipa_sharpen_t top=camera_iq_filter(&raw)->sharpen;
+        CHECK(top.h_coeff==(j<2 ? 96 : 80)/32.0f && top.m_coeff==(j<2 ? 48 : 32)/32.0f);
+        CHECK(top.l_thresh==(j<2 ? 9 : 12) && top.h_thresh==(j<2 ? 24 : 30));
+        CHECK(!memcmp(top.matrix,raw.sharpen.matrix,sizeof(top.matrix)));
+        /* 保留标定模板和 16 的总权重。输入越大，中频系数不能回退或越界。 */
+        float last=0, last_h=0;
+        for(int k=52;k<=255;k++) {
+            esp_ipa_sharpen_t test=iq_edges(k);
+            CHECK(test.m_coeff>=last && test.m_coeff<=test.h_coeff && test.h_thresh>test.l_thresh);
+            CHECK(test.h_coeff>=last_h && test.h_coeff<=top.h_coeff && test.m_coeff<=top.m_coeff);
+            CHECK(!memcmp(test.matrix,raw.sharpen.matrix,sizeof(test.matrix)));
+            last_h=test.h_coeff;
+            int sum=0;
+            for(int y=0;y<3;y++) for(int x=0;x<3;x++) sum+=test.matrix[y][x];
+            CHECK(sum==16);
+            last=test.m_coeff;
+        }
+        CHECK(!PUT(IQ_SHARP,255) && edges.m_coeff==top.m_coeff && edges.h_coeff==top.h_coeff &&
+              edges.l_thresh==top.l_thresh && edges.h_thresh==top.h_thresh);
+        CHECK(!PUT(IQ_SHARP,111) && !memcmp(edges.matrix,raw.sharpen.matrix,sizeof(top.matrix)));
+        CHECK(!PUT(IQ_SHARP,112) && !memcmp(edges.matrix,top.matrix,sizeof(top.matrix)));
+        CHECK(!PUT(IQ_SHARP,52) && edges.m_coeff==raw.sharpen.m_coeff && edges.h_coeff==raw.sharpen.h_coeff &&
+              edges.h_thresh==raw.sharpen.h_thresh && edges.l_thresh==raw.sharpen.l_thresh);
+        CHECK(!memcmp(edges.matrix,raw.sharpen.matrix,sizeof(top.matrix)));
         CHECK(!PUT(IQ_CONTRAST,64) && !PUT(IQ_SAT,0) && !PUT(IQ_SHARP,60));
         for(int repeat=0;repeat<20;repeat++) {
             esp_ipa_metadata_t *out=camera_iq_filter(&raw);
             CHECK(out->contrast==(raw.contrast+1)/2 && !out->saturation);
-            CHECK(out->sharpen.h_coeff==iq_adjust((int)(raw.sharpen.h_coeff*32),60,52)/32.0f);
+            int start=(int)(raw.sharpen.h_coeff*32);
+            CHECK(out->sharpen.h_coeff==(start+(((j<2 ? 96 : 80)-start)*8+101)/203)/32.0f);
             CHECK(out->sharpen.matrix[0][1]==raw.sharpen.matrix[0][1]);
             CHECK(out->flags==(IPA_METADATA_FLAGS_CN|IPA_METADATA_FLAGS_ST|IPA_METADATA_FLAGS_SH));
             CHECK(raw.sharpen.h_coeff==cfg->aen->sharpen_table[j].sharpen.h_coeff && raw.contrast==cfg->aen->con_table[j].contrast);
@@ -250,6 +284,39 @@ int main(void)
         CHECK(!PUT(IQ_CONTRAST,128) && !PUT(IQ_SAT,128) && !PUT(IQ_SHARP,52));
         CHECK(colors[1]==(int)raw.contrast && colors[2]==(int)raw.saturation);
         CHECK(edges.h_coeff==raw.sharpen.h_coeff && edges.m_coeff==raw.sharpen.m_coeff);
+    }
+    /* 高增益正档保留 BF。进入柔化段后锐化写入失败时，连同已写入的 BF 一起回滚。 */
+    raw.flags=IPA_METADATA_FLAGS_BF;
+    raw.bf=cfg->adn->bf_table[3].bf;
+    CHECK(raw.bf.level==8 && camera_iq_filter(&raw)->bf.level==8);
+    CHECK(!PUT(IQ_SHARP,0) && bayer.level==20);
+    CHECK(!PUT(IQ_SHARP,128) && bayer.level==8);
+    CHECK(!PUT(IQ_SHARP,192) && bayer.level==8);
+    CHECK(!PUT(IQ_SHARP,255) && bayer.level==8);
+    CHECK(camera_iq_filter(&raw)->bf.level==8 && raw.bf.level==8);
+    fail_sharp_once=true;
+    CHECK(PUT(IQ_SHARP,0)==IQ_BUSY && GET(IQ_SHARP,0x81,255) && bayer.level==8);
+    CHECK(!PUT(IQ_SHARP,52) && bayer.level==8 && camera_iq_filter(&raw)->bf.level==8);
+    /* 长按到 255 时仍按增益限制实际系数。手动接管和存盘不能带回已撤销的模式。 */
+    raw.flags=IPA_METADATA_FLAGS_BF|IPA_METADATA_FLAGS_SH;
+
+    for(int i=0;i<3;++i) {
+        raw.bf=cfg->adn->bf_table[i*2].bf;
+        raw.sharpen=cfg->aen->sharpen_table[i].sharpen;
+        camera_iq_filter(&raw);
+        CHECK(!PUT(IQ_SHARP,37));
+        fail_sharp_once=true;
+        CHECK(!camera_clarity_toggle() && GET(IQ_SHARP,0x81,37));
+        CHECK(camera_clarity_toggle() && GET(IQ_SHARP,0x81,255));
+        CHECK(camera_clarity_flags()==(255u<<16 | 1u<<13));
+        CHECK(edges.h_coeff==(i<2 ? 96 : 80)/32.0f && edges.m_coeff==(i<2 ? 48 : 32)/32.0f);
+        CHECK(edges.h_thresh==(i<2 ? 24 : 30) && edges.l_thresh==(i<2 ? 9 : 12));
+        int32_t snapshot[IQ_COUNT]; uint8_t rgb[3];
+        camera_snapshot(snapshot,rgb);
+        CHECK(snapshot[IQ_SHARP]==37);
+        CHECK(camera_clarity_toggle() && GET(IQ_SHARP,0x81,37));
+        CHECK(camera_clarity_toggle() && !PUT(IQ_SHARP,52));
+        CHECK(camera_clarity_flags()==(52u<<16));
     }
     /* 每次从同一矩阵重新缩放，逐一覆盖 RGB 三通道的全部档位。 */
     raw.flags=IPA_METADATA_FLAGS_CCM;

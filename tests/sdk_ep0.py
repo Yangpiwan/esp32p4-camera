@@ -1,4 +1,5 @@
 """真实链接的设备任务回调和模拟 USB。使用 run_offline.py 产生的表，不枚举设备。"""
+# 在模拟内存中放入控制请求，截获 EP0 返回数据。厂商诊断命令与主机请求静态图是两条独立路径。
 import runpy, sys, zlib, struct
 from pathlib import Path
 offline_dir=Path(sys.argv[1]).resolve()
@@ -34,6 +35,9 @@ def values():
 assert vendor(0x62) is None
 
 # 验证主机面板新协议，不伪造 UVC 试运行凭证。拦截 NVS、ROM 和锁。
+simulated_time_us = [2000000]
+u.mem_map(0x1600000,0x400000)
+next_photo=[0x1600000]
 def service(machine,pc,size,name):
     a,b,c=[rd(A0+i) for i in range(3)]
     value=0
@@ -41,14 +45,17 @@ def service(machine,pc,size,name):
     if name=='profile_flags':value=0x64
     if name=='chip_temperature_health':value=0xa11ab000
     if name=='memcmp':value=int(u.mem_read(a,c)!=u.mem_read(b,c))
-    if name=='esp_timer_get_time':value=2000000;reg(A0+1,0)
-    if name=='heap_caps_malloc':value=0x310000
+    if name=='esp_timer_get_time':value=simulated_time_us[0];reg(A0+1,0)
+    if name=='heap_caps_malloc':
+        value=next_photo[0];next_photo[0]+=((a+4095)//4096)*4096
+        assert next_photo[0] <= 0x1a00000
+    if name=='heap_caps_get_free_size':value=0x900000
     if name in ('xQueueSemaphoreTake','xQueueGenericSend'):value=1
     reg(A0,value)
     reg(PC,rd(RA))
 for name in ('esp_rom_crc32_le','profile_flags','chip_temperature_health','memcmp',
     'esp_isp_ccm_configure','esp_isp_ccm_enable','esp_isp_ccm_disable','esp_timer_get_time',
-    'heap_caps_malloc','xQueueSemaphoreTake','xQueueGenericSend'):
+    'heap_caps_malloc','heap_caps_get_free_size','xQueueSemaphoreTake','xQueueGenericSend'):
     pc=address[name]
     if 0x4fc00000<=pc<0x4fd00000:write(pc,0x00008067)
     u.hook_add(UC_HOOK_CODE,service,user_data=name,begin=pc,end=pc)
